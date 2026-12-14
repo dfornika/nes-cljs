@@ -180,6 +180,9 @@ played. So combine them.
   Instructions tab and `nes.cpu.core`; nestest's whole log (8,991 lines) matches
 - [ ] **Faster core** – the step function allocates closures per instruction; whole frames
   run 1.0–1.2× jsnes's time now
+  - [x] 2026-12-13: numeric `==` instead of `=`/`contains?` on its paths: nestest 2.4 → 1.3 ms
+    (`npm run bench:cpu`), jsnes with our CPU 194 → about 230 fps
+  - [ ] The closures and volatiles (`index`, `rmw!`, `cross` ...) are still made per instruction
 - [ ] **A ClojureScript PPU**, then a whole console behind the `Emulator` protocol. A plan,
   step by step, in `docs/ppu_plan.md`: portable `.cljc`, by the dot, with a whole-frame
   renderer as its test oracle; first milestone, our own games running on our own console
@@ -206,7 +209,7 @@ played. So combine them.
     the CPU tab's "Run the game on: NES.cljs's own console". Our five games run on it in lockstep
     with jsnes, same RAM and picture every frame (`nes.machine-test`). It starts, ends frames and
     takes NMIs by jsnes's rules, so the two can be compared cycle for cycle. About 27 frames a
-    second in the browser so far. Two more jsnes differences found on the way: it never skips
+    second in the browser at first; 60 since 2026-12-13 (see "Speed" below). Two more jsnes differences found on the way: it never skips
     the odd frame's dot, and its $3000-$3EFF ignores the cartridge's mirroring
   - [ ] **Step 4 follow-ups** – our games' headless tests (`nes.cpu.harness`) on the real console,
     so their NMI budgets are measured rather than estimated; the bus monitor and code/data log
@@ -264,6 +267,13 @@ played. So combine them.
       - [ ] $A001 (turning the RAM at $6000 off, or read-only) is ignored, as in jsnes
   - [ ] **Background and Sprites tabs from `nes.ppu.render`** – instead of each decoding
     memory itself (the plan's step 2 suggested it; not done yet)
+- [x] **Speed: our console at full speed** (2026-12-13) – 24.5 → about 103 frames a second
+  in `npm run bench:cpu` (Star Run, 300 frames), and 60 (the display's rate) in the page. From
+  a profile: the records' fields read directly (`(.-core ppu)`, `(.-ppu m)`), not by keyword;
+  NMI checked when vertical blank starts or ends, not every dot; no `let` in expression
+  position on the per-dot and per-instruction paths (ClojureScript wraps those in a function);
+  numeric `==`. jsnes alone is still about 2.5× faster. Next, if needed: `tick!` and
+  `background-dot!` themselves (now most of the time), the CPU's closures
 - [ ] **An enhanced mode** – after our own PPU: options for any ROM (no sprite limit,
   overclocking without changing what's on screen, other master palettes), then a "meta-NES
   mapper" (per-tile palettes, a multiplier, more sprites, extra sound), and perhaps one day a

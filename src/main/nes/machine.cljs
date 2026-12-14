@@ -53,6 +53,11 @@
             [nes.ppu.registers :as r]
             [nes.ppu.render :as render]))
 
+;; A record, so its parts are quick to get at: the functions that run
+;; every cycle read its fields directly, (.-ppu m), rather than through a
+;; keyword lookup, which costs more than it looks (measured, 2026-12-13).
+(defrecord Machine [cpu ppu ram cart s bus])
+
 (def rgb
   "What each of the 64 color numbers looks like, as [red green blue], 0
   to 255 each. The NES made its colors as a TV signal, not as red, green
@@ -88,8 +93,8 @@
   "The PPU's NMI request may have changed: watch for it rising (and for it
   falling again too soon to count). `dots-left` is the dots left in this
   advance of the PPU after the change, or nil if a register access caused it."
-  [{:keys [ppu]} ^js s dots-left]
-  (let [level (r/nmi? ppu)]
+  [^Machine m ^js s dots-left]
+  (let [level (r/nmi? (.-ppu m))]
     (cond
       (and level (not (.-nmiLevel s)))
       (do (set! (.-raised s) true)
@@ -118,17 +123,21 @@
 
 (defn- dots!
   "Run the PPU for `n` dots."
-  [{:keys [ppu cart] :as m} ^js s n]
-  (dotimes [i n]
-    (when-let [event (ppu/tick! ppu cart)]
-      (if (keyword-identical? event :vblank)
-        (do (set! (.-frameDone s) true)
-            (set! (.-frames s) (inc (.-frames s))))
-        ;; the pre-render line: where the next picture will start, for the views
-        (let [{:keys [x y]} (r/scroll-position (r/reg ppu r/T) (r/reg ppu r/X))]
-          (set! (.-scrollX s) x)
-          (set! (.-scrollY s) y)))
-      (nmi-check! m s (- n i 1)))))
+  [^Machine m ^js s n]
+  (let [ppu (.-ppu m), cart (.-cart m)]
+    (dotimes [i n]
+      ;; The NMI request (vertical blank, and NMI on) can only change as
+      ;; vertical blank starts or ends, so it's checked then. (Register
+      ;; writes that change it are checked in `read!` and `write!`.)
+      (when-let [event (ppu/tick! ppu cart)]
+        (if (keyword-identical? event :vblank)
+          (do (set! (.-frameDone s) true)
+              (set! (.-frames s) (inc (.-frames s))))
+          ;; the pre-render line: where the next picture will start, for the views
+          (let [{:keys [x y]} (r/scroll-position (r/reg ppu r/T) (r/reg ppu r/X))]
+            (set! (.-scrollX s) x)
+            (set! (.-scrollY s) y)))
+        (nmi-check! m s (- n i 1))))))
 
 (defn- cycle!
   "The rest of a CPU cycle, after its access: 3 dots of the PPU."
@@ -193,9 +202,10 @@
     (< addr 0x4020) nil
     :else (cart/cpu-read cart addr)))
 
-(defn- read! [{:keys [ram ppu cart] :as m} ^js s addr]
+(defn- read! [^Machine m ^js s addr]
   (set! (.-bus s) (inc (.-bus s)))
-  (let [v (cond
+  (let [ram (.-ram m), ppu (.-ppu m), cart (.-cart m)
+        v (cond
             (< addr 0x2000) (bytes/at ram (bit-and addr 0x7FF))
             (< addr 0x4000) (let [v (ppu/cpu-read! ppu cart addr)] (nmi-check! m s nil) v)
             (== addr 0x4016) (read-pad! s 1)
@@ -247,16 +257,16 @@
         (r/set-reg! ppu r/OAM-ADDR (bit-and (inc addr) 0xFF))
         (cycle! m s)))))
 
-(defn- write! [{:keys [ram ppu cart] :as m} ^js s addr v]
+(defn- write! [^Machine m ^js s addr v]
   (set! (.-bus s) (inc (.-bus s)))
   (set! (.-dataBus s) v)
   (cond
-    (< addr 0x2000) (bytes/put! ram (bit-and addr 0x7FF) v)
-    (< addr 0x4000) (do (ppu/cpu-write! ppu cart addr v) (nmi-check! m s nil))
+    (< addr 0x2000) (bytes/put! (.-ram m) (bit-and addr 0x7FF) v)
+    (< addr 0x4000) (do (ppu/cpu-write! (.-ppu m) (.-cart m) addr v) (nmi-check! m s nil))
     (== addr 0x4014) (dma! m s v)
     (== addr 0x4016) (strobe! s v)
     (< addr 0x4020) nil                                       ; sound: not yet
-    :else (cart/cpu-write! cart addr v))
+    :else (cart/cpu-write! (.-cart m) addr v))
   (cycle! m s)
   (watch! s addr v true))
 
@@ -278,8 +288,6 @@
 ;; ---------------------------------------------------------------------------
 ;; Power, reset, and running
 
-;; A record, so its parts are quick to get at
-(defrecord Machine [cpu ppu ram cart s bus])
 
 (defn create
   "A console with the cartridge in `file` (the bytes of an iNES file),
@@ -359,11 +367,11 @@
   instruction at `pc`, which ran with P = `p-before`? The CPU looks at the
   line before the instruction's last cycle, so a request that comes later
   waits for the next instruction."
-  [{:keys [cpu cart ppu] :as m} ^js s pc p-before]
+  [^Machine m ^js s pc p-before]
   (and (.-irqCart s)
-       (let [at (cart/irq-since cart)]
-         (and (>= at 0) (>= (- (ppu/clock ppu) at) irq-delay)))
-       (zero? (bit-and (reg cpu :p) i-flag))
+       (let [at (cart/irq-since (.-cart m))]
+         (and (>= at 0) (>= (- (ppu/clock (.-ppu m)) at) irq-delay)))
+       (zero? (bit-and (reg (.-cpu m) :p) i-flag))
        (or (zero? (bit-and p-before i-flag))
            (== 0x40 (peek-cpu m pc)))))                         ; RTI
 
@@ -385,7 +393,8 @@
   for sprite DMA (the step ends early if a picture is finished meanwhile),
   and an NMI that's due straight away."
   ([m] (step! m true))
-  ([{:keys [cpu bus ^js s] :as m} breakpoints?]
+  ([^Machine m breakpoints?]
+   (let [cpu (.-cpu m), bus (.-bus m), ^js s (.-s m)]
    ;; held for DMA
    (loop []
      (when (and (pos? (.-halt s)) (not (.-frameDone s)))
@@ -414,10 +423,11 @@
            (set! (.-bus s) 0)
            (set! (.-dotsLeft s) 0)
            (let [p-before (reg cpu :p)
-                 c (or (cpu/step! cpu bus)
-                       (throw (ex-info (str "The CPU has stopped: the instruction at $" (.toString pc 16)
-                                            " jams a real 6502. Reset or load a ROM to start again.")
-                                       {:pc pc})))]
+                 c (cpu/step! cpu bus)]
+             (when-not c
+               (throw (ex-info (str "The CPU has stopped: the instruction at $" (.toString pc 16)
+                                    " jams a real 6502. Reset or load a ROM to start again.")
+                               {:pc pc})))
              ;; cycles that didn't use the bus
              (when (< (.-bus s) c)
                (let [missing (- c (.-bus s))]
@@ -425,9 +435,10 @@
                  (dots! m s (* 3 missing))))
              (set! (.-cycles s) (+ (.-cycles s) c))
              ;; an NMI that rose in this instruction, early enough: next
-             (when (and (.-raised s) (>= (+ (* 3 (- (.-bus s) (.-raisedAt s))) (.-dotsLeft s)) 5))
-               (set! (.-nmiNow s) true)
-               (set! (.-raised s) false))
+             (when ^boolean (.-raised s)
+               (when (>= (+ (* 3 (- (.-bus s) (.-raisedAt s))) (.-dotsLeft s)) 5)
+                 (set! (.-nmiNow s) true)
+                 (set! (.-raised s) false)))
              (cond
                (.-nmiPending s)
                (do (set! (.-nmiPending s) false)
@@ -435,7 +446,7 @@
                (irq-due? m s pc p-before)
                (irq! m s)))
            (when-not breakpoints? (set! (.-hit s) nil))
-           (result s)))))))
+           (result s))))))))
 
 (defn take-hit!
   "The breakpoint hit that stopped the last `step!`, and forget it."
@@ -447,10 +458,11 @@
   if one stopped it first."
   [m]
   (loop []
-    (case (step! m)
-      true nil
-      :break (take-hit! m)
-      (recur))))
+    (let [r (step! m)]
+      (cond
+        (true? r) nil
+        (keyword-identical? r :break) (take-hit! m)
+        :else (recur)))))
 
 (defn picture!
   "The current picture, in colors (0x00BBGGRR), into `out` (a Uint32Array

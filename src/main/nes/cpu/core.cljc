@@ -275,7 +275,7 @@
   Returns the extra cycles (1, or 2 if it crosses a page)."
   [s #?(:cljs ^not-native bus :clj bus) next-pc target]
   (read bus next-pc)
-  (if (= (bit-and next-pc 0xFF00) (bit-and target 0xFF00))
+  (if (== (bit-and next-pc 0xFF00) (bit-and target 0xFF00))
     (do (set-reg! s :pc target) 1)
     (do (read bus (bit-or (bit-and next-pc 0xFF00) (bit-and target 0xFF)))
         (set-reg! s :pc target)
@@ -297,7 +297,7 @@
             index (fn [base i]
                     (vreset! base-hi (bit-shift-right base 8))
                     (let [addr (bit-and (+ base i) 0xFFFF)]
-                      (when (not= (bit-and base 0xFF00) (bit-and addr 0xFF00))
+                      (when-not (== (bit-and base 0xFF00) (bit-and addr 0xFF00))
                         ;; reads the wrong page first
                         (read bus (bit-or (bit-and base 0xFF00) (bit-and addr 0xFF)))
                         (vreset! cross 1))
@@ -324,11 +324,11 @@
                         (index base (reg s :y)))
                    12 (let [off (read-operand bus o)]           ; relative: the branch target
                         (bit-and (+ next-pc (if (< off 0x80) off (- off 256))) 0xFFFF)))
-            indexed? (contains? #{7 8 11} mode)
+            indexed? (or (== mode 7) (== mode 8) (== mode 11))
             ;; stores and read-modify-writes always do the indexed dummy read
             store-dummy! #(when (and indexed? (zero? @cross)) (read bus addr))
             rmw! (fn [f]
-                   (if (= mode 1)
+                   (if (== mode 1)
                      (set-reg! s :a (f (reg s :a)))
                      (do (store-dummy!)
                          (let [old (read bus addr)]
@@ -350,7 +350,7 @@
                   (let [val (if (dmc-during-instruction? bus)
                               v
                               (bit-and v (bit-and (inc @base-hi) 0xFF)))
-                        a (if (= 1 @cross) (bit-or (bit-shift-left val 8) (bit-and addr 0xFF)) addr)]
+                        a (if (== 1 @cross) (bit-or (bit-shift-left val 8) (bit-and addr 0xFF)) addr)]
                     (write bus a val)))
             extra (volatile! 0)
             branch (fn [taken?] (when taken? (vreset! extra (branch! s bus next-pc addr))))]
