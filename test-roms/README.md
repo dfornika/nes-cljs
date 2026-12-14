@@ -44,7 +44,7 @@ how they report their results.
 | `instr_misc` (4) | 3: not `04-dummy_reads_apu` (no sound chip yet) | 4 |
 | `instr_timing` | fails (no sound chip yet) | passes |
 | `cpu_interrupts_v2` | fails at test 1 (no sound chip yet) | fails at test 1 |
-| `ppu_read_buffer` | fails #67 (sprite DMA from the PPU's registers) | — |
+| `ppu_read_buffer` | passes (since sprite DMA reads through the bus, 2026-12-13) | — |
 
 The ones that fail, and why, are in `known-failures` in
 `src/test/nes/rom_suite.cljs`. `power_up_palette` passes because ours
