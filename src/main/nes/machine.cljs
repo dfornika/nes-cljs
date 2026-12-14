@@ -12,8 +12,8 @@
     $0000-$1FFF  2 KB of RAM, four times over
     $2000-$3FFF  the PPU's 8 registers, over and over
     $4014        sprite DMA: write a page number, and the 256 bytes there
-                 are copied into the PPU's sprite memory (513 or 514
-                 cycles, with the CPU paused)
+                 are copied into the PPU's sprite memory, a byte every 2
+                 cycles (513 or 514 cycles, with the CPU paused)
     $4016 $4017  the controllers
     $4000-$4017  the sound chip (not yet)
     $4020-$FFFF  the cartridge
@@ -200,16 +200,44 @@
     v))
 
 (defn- dma!
-  "Copy page `page` ($xx00-$xxFF) into the PPU's sprite memory. The copy
-  is done at once; the CPU is then held for the 513 cycles it takes (514
-  if it started on an even cycle) before its next instruction."
-  [{:keys [ppu] :as m} ^js s page]
-  (let [oam (:oam ppu)
-        start (r/reg ppu r/OAM-ADDR)]
-    (dotimes [i 256]
-      (bytes/put! oam (bit-and (+ start i) 0xFF) (or (peek-cpu m (+ (* page 256) i)) 0)))
-    ;; the cycles so far, not counting this write's
-    (set! (.-halt s) (if (even? (+ (.-cycles s) (dec (.-bus s)))) 514 513))))
+  "Start copying page `page` ($xx00-$xxFF) into the PPU's sprite memory.
+  The copy itself happens in `dma-cycle!`, one CPU cycle at a time, while
+  the CPU is held: 513 cycles (514 if it started on an even cycle)."
+  [_ ^js s page]
+  (set! (.-dmaPage s) page)
+  ;; the cycles so far, not counting this write's
+  (set! (.-halt s) (if (even? (+ (.-cycles s) (dec (.-bus s)))) 514 513)))
+
+(defn- dma-cycle!
+  "One cycle of sprite DMA. The chip that does it (inside the CPU) first
+  waits a cycle, or two to line up with the even cycles; then it takes
+  turns: a read of the next byte of the page, through the bus like any
+  read, then a write of that byte to the PPU's sprite memory. 256 of each.
+
+  Reading through the bus matters for a page in $2000-$3FFF: then each
+  read is a read of a PPU register, side effects and all ($2007 moves on,
+  $2002 clears vertical blank). Real games copy from RAM, where that
+  makes no difference.
+
+  (The write goes to OAMDATA ($2004) on a real NES. Here it goes straight
+  into sprite memory where OAMADDR points, and OAMADDR goes up by 1, as a
+  $2004 write outside drawing does.)"
+  [{:keys [ppu] :as m} ^js s]
+  (let [left (.-halt s)]
+    (set! (.-halt s) (dec left))
+    (set! (.-cycles s) (inc (.-cycles s)))
+    (if (or (> left 512) (even? left))
+      ;; waiting, or a read (left = 512, 510 ... 2)
+      (if (> left 512)
+        (do (set! (.-bus s) (inc (.-bus s)))
+            (cycle! m s))
+        (set! (.-dmaByte s) (read! m s (+ (* 256 (.-dmaPage s)) (- 256 (quot left 2))))))
+      ;; a write (left = 511, 509 ... 1)
+      (let [addr (r/reg ppu r/OAM-ADDR)]
+        (set! (.-bus s) (inc (.-bus s)))
+        (bytes/put! (:oam ppu) addr (.-dmaByte s))
+        (r/set-reg! ppu r/OAM-ADDR (bit-and (inc addr) 0xFF))
+        (cycle! m s)))))
 
 (defn- write! [{:keys [ram ppu cart] :as m} ^js s addr v]
   (set! (.-bus s) (inc (.-bus s)))
@@ -253,7 +281,7 @@
   line 241 (but not starting vertical blank until it has been round once),
   and the CPU at the RESET address, 7 cycles in."
   [file]
-  (let [s #js {:bus 0 :cycles 7 :halt 0 :frames 0 :frameDone false
+  (let [s #js {:bus 0 :cycles 7 :halt 0 :dmaPage 0 :dmaByte 0 :frames 0 :frameDone false
                :nmiLevel false :raised false :raisedAt 0 :dotsLeft 0
                :nmiPending false :nmiNow false
                :dataBus 0 :strobe 0 :held1 0 :held2 0 :shift1 0 :shift2 0
@@ -319,10 +347,7 @@
    ;; held for DMA
    (loop []
      (when (and (pos? (.-halt s)) (not (.-frameDone s)))
-       (set! (.-halt s) (dec (.-halt s)))
-       (set! (.-cycles s) (inc (.-cycles s)))
-       (set! (.-bus s) (inc (.-bus s)))
-       (cycle! m s)
+       (dma-cycle! m s)
        (recur)))
    (cond
      (.-frameDone s) (result s)
