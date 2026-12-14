@@ -85,8 +85,8 @@
       (is (= 9 (memory/video-read c 0x2005))))))
 
 (deftest other-mappers
-  (is (thrown-with-msg? #?(:clj Exception :cljs js/Error) #"Mapper 4 \(MMC3\).*only mappers 0, 1, 2 and 3"
-        (cart/load (bytes/from (concat [0x4E 0x45 0x53 0x1A 1 1 0x40 0 0 0 0 0 0 0 0 0]
+  (is (thrown-with-msg? #?(:clj Exception :cljs js/Error) #"Mapper 7 \(AxROM\).*only mappers 0, 1, 2, 3 and 4"
+        (cart/load (bytes/from (concat [0x4E 0x45 0x53 0x1A 1 1 0x70 0 0 0 0 0 0 0 0 0]
                                        (repeat (+ 0x4000 0x2000) 0)))))))
 
 (defn- mmc1-write!
@@ -190,3 +190,105 @@
     (let [c (mmc1)]
       (cart/cpu-write! c 0x6000 0x55)
       (is (= 0x55 (cart/cpu-read c 0x6000))))))
+
+(defn- mmc3
+  "An MMC3 cartridge with 8 x 16 KB of program (16 banks of 8 KB) and 64 KB
+  of tiles, each 1 KB of tiles filled with its own number."
+  []
+  (let [c (cart/load (ines 8 8 0x40))]
+    (doseq [i (range 0x10000)] (bytes/put! (cart/chr c) i (quot i 0x400)))
+    c))
+
+(defn- bank!
+  "Put `value` in MMC3 bank register `r`, with the rest of the bank select byte `mode`."
+  [c mode r value]
+  (cart/cpu-write! c 0x8000 (bit-or mode r))
+  (cart/cpu-write! c 0x8001 value))
+
+(defn- prg-at
+  "Which 16 KB bank (as `ines` fills it) is behind each of $8000 $A000 $C000 $E000,
+  as 8 KB bank numbers."
+  [c]
+  ;; `ines` fills each 16 KB with its number, so an 8 KB bank n holds n/2:
+  ;; read the low byte of the address too, to tell the halves apart
+  (mapv #(cart/cpu-read c %) [0x8000 0xA000 0xC000 0xE000]))
+
+(defn- clock!
+  "Make A12 go low, then high, long after (no clock connected: every rise counts)."
+  [c]
+  (memory/address! c 0x0000)
+  (memory/address! c 0x1000))
+
+(deftest mmc3-test
+  (testing "at power on: banks 0 and 1, then the last two"
+    (is (= [0 0 7 7] (prg-at (mmc3)))))
+  (testing "program mode 0: R6 at $8000, R7 at $A000, the second last at $C000"
+    (let [c (mmc3)]
+      (bank! c 0 6 4)                           ; 8 KB bank 4: the first half of 16 KB bank 2
+      (bank! c 0 7 11)                          ; 8 KB bank 11: the second half of bank 5
+      (is (= [2 5 7 7] (prg-at c)))
+      (is (= 0xFC (cart/cpu-read c 0xFFFC)) "the reset vector's bytes, in the last bank")))
+  (testing "program mode 1: R6 at $C000, the second last at $8000"
+    (let [c (mmc3)]
+      (bank! c 0x40 6 4)
+      (is (= [7 0 2 7] (prg-at c)))))
+  (testing "tiles: R0 and R1 are 2 KB each (lowest bit ignored), R2-R5 1 KB"
+    (let [c (mmc3)]
+      (doseq [[r v] [[0 9] [1 20] [2 40] [3 41] [4 42] [5 63]]] (bank! c 0 r v))
+      (is (= [8 9 20 21 40 41 42 63]
+             (mapv #(memory/video-read c (* % 0x400)) (range 8))))
+      (testing "and mode C swaps the halves"
+        (cart/cpu-write! c 0x8000 0x80)
+        (is (= [40 41 42 63 8 9 20 21]
+               (mapv #(memory/video-read c (* % 0x400)) (range 8)))))))
+  (testing "mirroring, set by the game"
+    (let [c (mmc3)]
+      (cart/cpu-write! c 0xA000 0)
+      (is (= :vertical (cart/current-mirroring c :horizontal)))
+      (cart/cpu-write! c 0xA000 1)
+      (is (= :horizontal (cart/current-mirroring c :vertical)))
+      (memory/video-write! c 0x2005 7)
+      (is (= [7 7 0] [(memory/video-read c 0x2005) (memory/video-read c 0x2405) (memory/video-read c 0x2805)]))))
+  (testing "the line counter"
+    (let [c (mmc3)
+          irq? #(>= (cart/irq-since c) 0)]
+      (cart/cpu-write! c 0xC000 2)              ; reload value 2
+      (cart/cpu-write! c 0xC001 0)              ; reload at the next count
+      (cart/cpu-write! c 0xE001 0)              ; interrupts on
+      (clock! c)                                ; 2
+      (is (not (irq?)))
+      (clock! c)                                ; 1
+      (is (not (irq?)))
+      (memory/address! c 0x1000)                ; no change: no count
+      (memory/address! c 0x1FFF)
+      (clock! c)                                ; 0: interrupt
+      (is (irq?))
+      (cart/cpu-write! c 0xE000 0)              ; off, and let go
+      (is (not (irq?)))
+      (cart/cpu-write! c 0xE001 0)
+      (clock! c)                                ; reloaded: 2
+      (clock! c)
+      (clock! c)                                ; 0 again
+      (is (irq?))))
+  (testing "a rise too soon after A12 went low doesn't count"
+    (let [c (mmc3)
+          now (atom 0)]
+      (cart/connect-clock! c #(deref now))
+      (cart/cpu-write! c 0xC000 0)
+      (cart/cpu-write! c 0xE001 0)
+      (memory/address! c 0x0000)
+      (swap! now + 4)
+      (memory/address! c 0x1000)
+      (is (neg? (cart/irq-since c)) "low for 4 dots: ignored")
+      (memory/address! c 0x0000)
+      (swap! now + 10)
+      (memory/address! c 0x1000)
+      (is (= 14 (cart/irq-since c)) "low for 10: counted (and 0 means an interrupt)")))
+  (testing "four screens: the header's, whatever $A000 says"
+    (let [c (cart/load (ines 8 8 0x48))]
+      (cart/cpu-write! c 0xA000 1)
+      (is (= :four-screen (cart/current-mirroring c :horizontal)))))
+  (testing "the RAM at $6000"
+    (let [c (mmc3)]
+      (cart/cpu-write! c 0x7FFF 0x55)
+      (is (= 0x55 (cart/cpu-read c 0x7FFF))))))

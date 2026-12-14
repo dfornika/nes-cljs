@@ -124,6 +124,15 @@
   (c! ppu SKIP-ODD (if on? 1 0)))
 
 (defn line "The line the PPU is on, 0-261." [ppu] (c ppu LINE))
+
+(defn clock
+  "A count of the PPU's dots so far, for timing things on the cartridge
+  (nes.cartridge's MMC3 uses it). It counts every frame as 262 x 341 dots,
+  skipped dot or not: right for measuring short gaps, not whole frames."
+  [ppu]
+  (+ (* (c ppu FRAME) (* lines-per-frame dots-per-line))
+     (* (c ppu LINE) dots-per-line)
+     (c ppu DOT)))
 (defn dot "The next dot `tick!` will do, 0-340." [ppu] (c ppu DOT))
 
 (defn drawing?
@@ -173,7 +182,9 @@
                                                     (bit-and (bit-shift-right v 2) 0x07)))
                 shift (bit-or (bit-and (bit-shift-right v 4) 4) (bit-and v 2))]
             (bytes/put-word! core AT (bit-and (bit-shift-right attr shift) 3)))
-        6 (bytes/put-word! core LO (memory/video-read mem (+ table (* 16 (bytes/word-at core NT)) (r/fine-y v))))
+        ;; the row's first byte on dot 5, as a PPU puts its address out
+        ;; then (a cartridge watching the address lines can tell)
+        5 (bytes/put-word! core LO (memory/video-read mem (+ table (* 16 (bytes/word-at core NT)) (r/fine-y v))))
         0 (do (bytes/put-word! core HI (memory/video-read mem (+ table (* 16 (bytes/word-at core NT)) (r/fine-y v) 8)))
               (bytes/put-word! regs r/V (r/increment-x v)))
         nil)))
@@ -236,8 +247,12 @@
       ;; nothing is searched on the pre-render line, so nothing is on line 0
       (c! ppu UNITS (if (== line pre-render) 0 (c ppu FOUND)))
       (c! ppu UNITS-0 (if (== line pre-render) 0 (c ppu FOUND-0))))
-    (when (zero? (bit-and dot 7))   ; 264, 272 ... 320: the end of each unit's 8 dots
-      (fetch-sprite! ppu mem line (bit-shift-right (- dot 264) 3)))))
+    ;; Each unit has 8 dots: two nametable fetches nobody uses (left out
+    ;; here), then the row's two bytes, at dots 5 and 7 of the 8. Both are
+    ;; fetched at once, on dot 5 (261, 269 ... 317): the moment the address
+    ;; lines change, which a cartridge watching them sees (the MMC3).
+    (when (== 5 (bit-and dot 7))
+      (fetch-sprite! ppu mem line (bit-shift-right (- dot 261) 3)))))
 
 ;; ---------------------------------------------------------------------------
 ;; The pixel
@@ -364,6 +379,16 @@
 ;; ---------------------------------------------------------------------------
 ;; The CPU's side
 
+(defn- show-address!
+  "After the CPU sets v (PPUADDR's second write) or moves it on (a PPUDATA
+  access), outside drawing: v is on the address lines now. Only video
+  memory that watches them (nes.ppu.memory/AddressBus) is told."
+  [ppu mem addr]
+  (when (and (satisfies? memory/AddressBus mem)
+             (case (int (bit-and addr 7)) 6 (zero? (r/reg ppu r/W)) 7 true false)
+             (not (drawing-now? ppu)))
+    (memory/address! mem (bit-and (r/reg ppu r/V) 0x3FFF))))
+
 (defn cpu-read!
   "The CPU reads PPU register `addr`. As nes.ppu.registers/read!, except
   while the PPU is drawing:
@@ -377,7 +402,9 @@
   (when (and (= 2 (bit-and addr 7)) (= vblank-line (c ppu LINE)) (zero? (c ppu DOT)))
     (c! ppu SUPPRESS 1))
   (if-not (drawing-now? ppu)
-    (r/read! ppu mem addr)
+    (let [value (r/read! ppu mem addr)]
+      (show-address! ppu mem addr)
+      value)
     (case (int (bit-and addr 7))
       4 (let [dot (c ppu DOT)
               i (r/reg ppu r/OAM-ADDR)
@@ -401,7 +428,8 @@
   - PPUDATA ($2007) moves v the way drawing does."
   [ppu mem addr value]
   (if-not (drawing-now? ppu)
-    (r/write! ppu mem addr value)
+    (do (r/write! ppu mem addr value)
+        (show-address! ppu mem addr))
     (case (int (bit-and addr 7))
       4 (do (r/refresh-latch! ppu 0xFF value)
             (r/set-reg! ppu r/OAM-ADDR (bit-and (+ (r/reg ppu r/OAM-ADDR) 4) 0xFC)))

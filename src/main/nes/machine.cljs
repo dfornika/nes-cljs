@@ -34,6 +34,14 @@
   before its last cycle, after the next one if not. That's the 6502's rule;
   the exact edge cases are for the test ROMs (docs/ppu_plan.md, step 6).
 
+  ## IRQ
+
+  Some cartridges (the MMC3) can interrupt the CPU too, by holding its IRQ
+  line down. The CPU looks at the line near the end of each instruction,
+  and takes the interrupt after it unless the I flag is set. CLI and PLP
+  clear I too late for that look, so an IRQ that's waiting comes one
+  instruction later; RTI restores I in time.
+
   A machine is a map of its parts, plus `:s`, a JS object of the numbers
   that change every cycle."
   (:require [nes.breakpoints :as bp]
@@ -286,10 +294,14 @@
                :nmiPending false :nmiNow false
                :dataBus 0 :strobe 0 :held1 0 :held2 0 :shift1 0 :shift2 0
                :scrollX 0 :scrollY 0
+:irqCart false
                :bpFlags nil :bps [] :hit nil :instrPc 0 :skipExec -1}
         m (map->Machine {:cpu (cpu/create) :ppu (ppu/create) :ram (bytes/make 0x800)
                          :cart (cart/load file) :s s})
         m (assoc m :bus (bus-for m s))]
+    (when (satisfies? cart/Clocked (:cart m))
+      (let [ppu (:ppu m)] (cart/connect-clock! (:cart m) #(ppu/clock ppu))))
+    (set! (.-irqCart s) (satisfies? cart/Irq (:cart m)))
     (ppu/set-position! (:ppu m) 241 0)
     (cpu/jump-to-reset-vector! (:cpu m) (:bus m))
     m))
@@ -333,6 +345,36 @@
   (cpu/nmi! cpu bus)
   (set! (.-cycles s) (+ (.-cycles s) 7)))
 
+(def ^:private i-flag 0x04)
+
+(def ^:private irq-delay
+  "How many PPU dots before the end of an instruction the IRQ line must be
+  down for the CPU to take the interrupt after it: 5, the same rule as for
+  NMI (see `step!`). Found by blargg's mmc3_test_2/4-scanline_timing, which
+  passes with 5 and fails with 4 or 6."
+  5)
+
+(defn- irq-due?
+  "Is the cartridge asking for an IRQ, and will the CPU take it after the
+  instruction at `pc`, which ran with P = `p-before`? The CPU looks at the
+  line before the instruction's last cycle, so a request that comes later
+  waits for the next instruction."
+  [{:keys [cpu cart ppu] :as m} ^js s pc p-before]
+  (and (.-irqCart s)
+       (let [at (cart/irq-since cart)]
+         (and (>= at 0) (>= (- (ppu/clock ppu) at) irq-delay)))
+       (zero? (bit-and (reg cpu :p) i-flag))
+       (or (zero? (bit-and p-before i-flag))
+           (== 0x40 (peek-cpu m pc)))))                         ; RTI
+
+(defn- irq! [{:keys [cpu bus]} ^js s]
+  (set! (.-bus s) 0)
+  ;; two cycles of the CPU getting ready, with nothing on the bus, as for NMI
+  (cpu/tick bus)
+  (cpu/tick bus)
+  (cpu/irq! cpu bus)
+  (set! (.-cycles s) (+ (.-cycles s) 7)))
+
 (defn step!
   "Run one instruction (and take an NMI after it, if one is due). Returns
   true if the PPU finished a picture meanwhile, :break if a breakpoint went
@@ -371,7 +413,8 @@
              (set! (.-raised s) false))
            (set! (.-bus s) 0)
            (set! (.-dotsLeft s) 0)
-           (let [c (or (cpu/step! cpu bus)
+           (let [p-before (reg cpu :p)
+                 c (or (cpu/step! cpu bus)
                        (throw (ex-info (str "The CPU has stopped: the instruction at $" (.toString pc 16)
                                             " jams a real 6502. Reset or load a ROM to start again.")
                                        {:pc pc})))]
@@ -385,9 +428,12 @@
              (when (and (.-raised s) (>= (+ (* 3 (- (.-bus s) (.-raisedAt s))) (.-dotsLeft s)) 5))
                (set! (.-nmiNow s) true)
                (set! (.-raised s) false))
-             (when (.-nmiPending s)
-               (set! (.-nmiPending s) false)
-               (nmi! m s)))
+             (cond
+               (.-nmiPending s)
+               (do (set! (.-nmiPending s) false)
+                   (nmi! m s))
+               (irq-due? m s pc p-before)
+               (irq! m s)))
            (when-not breakpoints? (set! (.-hit s) nil))
            (result s)))))))
 

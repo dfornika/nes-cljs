@@ -20,6 +20,7 @@ real hardware, so where our console and jsnes disagree, they decide.
 | `instr_timing/` | how many cycles each instruction takes | Shay Green | `nes.rom-suite` |
 | `cpu_interrupts_v2/` | when interrupts are taken | Shay Green | `nes.rom-suite` |
 | `ppu_read_buffer/` | the PPU's $2007 read buffer, and much else | Joel Yliluoma | `nes.rom-suite` |
+| `mmc3_test_2/` | the MMC3's line counter and its interrupt, to the PPU clock (the single-test ROMs) | Shay Green | `nes.rom-suite` |
 
 Each folder's `readme.txt` is the author's: what the tests check, and
 what each failure number means. `nes.test-roms` (in `src/test`) explains
@@ -45,6 +46,7 @@ how they report their results.
 | `instr_timing` | fails (no sound chip yet) | passes |
 | `cpu_interrupts_v2` | fails at test 1 (no sound chip yet) | fails at test 1 |
 | `ppu_read_buffer` | passes (since sprite DMA reads through the bus, 2026-12-13) | — |
+| `mmc3_test_2` (6) | 5: all but `6-MMC3_alt`, which is for the chip's other revision | — |
 
 The ones that fail, and why, are in `known-failures` in
 `src/test/nes/rom_suite.cljs`. `power_up_palette` passes because ours
@@ -59,6 +61,8 @@ Their assembly source is there too. The first ones here were only the
 ROMs for mapper 0 cartridges (for `ppu_vbl_nmi`, the single-test ROMs from
 `rom_singles/`). Once we had mappers 1 and 3 (2026-11-27), the all-in-one
 ROMs for mapper 1 and `ppu_read_buffer` (mapper 3) joined them.
+With mapper 4 (2026-12-13) came `mmc3_test_2`'s single-test ROMs, from
+`mmc3_test_2/rom_singles/`.
 `instr_test-v5`'s `official_only.nes` is left out: it's a part of
 `all_instrs.nes`, and would add two minutes to every run.
 `ppu_read_buffer` is Joel Yliluoma's (built on blargg's framework), from
