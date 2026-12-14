@@ -122,7 +122,7 @@
   "v moved one tile right, into the next nametable across after column 31.
   The PPU does this every 8 dots while drawing."
   [v]
-  (if (= (coarse-x v) 31)
+  (if (== (coarse-x v) 31)
     (bit-xor (bit-and v 0x7FE0) 0x0400)
     (inc v)))
 
@@ -231,7 +231,7 @@
   palette is the background's."
   [addr]
   (let [i (bit-and addr 0x1F)]
-    (if (= (bit-and i 0x13) 0x10) (bit-and i 0x0F) i)))
+    (if (== (bit-and i 0x13) 0x10) (bit-and i 0x0F) i)))
 
 (def ^:const fade-frames
   "How long a 1 in the latch lasts without being refreshed: about 600 ms

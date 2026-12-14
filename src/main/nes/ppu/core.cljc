@@ -53,8 +53,14 @@
   PPU draws."
   (:require [nes.bytes :as bytes]
             [nes.ppu.memory :as memory]
-            [nes.ppu.registers :as r]
-            [nes.ppu.sprite-search :as sprite-search]))
+            [nes.ppu.registers :as r #?@(:cljs [:refer [PPU]])]
+            [nes.ppu.sprite-search :as sprite-search])
+  #?(:clj (:import [nes.ppu.registers PPU])))
+
+;; The functions that run every dot read the PPU's arrays as fields,
+;; (.-core ppu), not by keyword, (:core ppu): a keyword lookup on a record
+;; is a function call and a search, and at 5 million dots a second that
+;; was a good part of the time (measured, 2026-12-13).
 
 (def ^:const width 256)
 (def ^:const dots-per-line 341)
@@ -100,8 +106,8 @@
            :picture (bytes/make-words (* width 240))
            :drawn (bytes/make 240))))
 
-(defn- c [ppu i] (bytes/word-at (:core ppu) i))
-(defn- c! [ppu i v] (bytes/put-word! (:core ppu) i v))
+(defn- c [^PPU ppu i] (bytes/word-at (.-core ppu) i))
+(defn- c! [^PPU ppu i v] (bytes/put-word! (.-core ppu) i v))
 
 (defn position
   "Where the PPU is: {:scanline 0-261 :dot 0-340 :frame}. The dot is the
@@ -273,40 +279,52 @@
           (recur (inc k))))
       -1)))
 
+(defn- color-index
+  "Which of the 32 palette entries pixel `x` shows, given PPUMASK `mask`.
+  Sets sprite 0 hit if this is where it happens."
+  [^PPU ppu core regs mask x]
+  (if-not (pos? (bit-and mask 0x18))
+    ;; drawing off: the backdrop, or the palette entry v points to
+    (let [v (bit-and (bytes/word-at regs r/V) 0x3FFF)]
+      (if (>= v 0x3F00) (bit-and v 0x1F) 0))
+    (let [bit (- 15 (bytes/word-at regs r/X))
+          bg (if (and (bit-test mask 3) (or (bit-test mask 1) (>= x 8)))
+               (bit-or (bit-and (bit-shift-right (bytes/word-at core BG-LO) bit) 1)
+                       (bit-shift-left (bit-and (bit-shift-right (bytes/word-at core BG-HI) bit) 1) 1))
+               0)
+          units (.-units ppu)
+          found (if (and (bit-test mask 4) (or (bit-test mask 2) (>= x 8)))
+                  (sprite-at core units x)
+                  -1)]
+      (if (neg? found)
+        (if (pos? bg)
+          (bit-or (bit-shift-left (bit-or (bit-and (bit-shift-right (bytes/word-at core AT-LO) bit) 1)
+                                          (bit-shift-left (bit-and (bit-shift-right (bytes/word-at core AT-HI) bit) 1) 1))
+                                  2)
+                  bg)
+          0)
+        (let [unit (bit-shift-right found 3)
+              color (bit-and found 3)
+              attr (bytes/at units (+ 1 (* 4 unit)))]
+          (when (and (pos? bg) (zero? unit) (== 1 (bytes/word-at core UNITS-0)) (< x 255))
+            (bytes/put-word! regs r/STATUS (bit-or (bytes/word-at regs r/STATUS) r/SPRITE-0-HIT)))
+          (cond
+            (or (zero? bg) (not (bit-test attr 5)))
+            (bit-or 0x10 (bit-shift-left (bit-and attr 3) 2) color)
+            :else
+            (bit-or (bit-shift-left (bit-or (bit-and (bit-shift-right (bytes/word-at core AT-LO) bit) 1)
+                                            (bit-shift-left (bit-and (bit-shift-right (bytes/word-at core AT-HI) bit) 1) 1))
+                                    2)
+                    bg)))))))
+
 (defn- pixel!
   "Pick the color of pixel `x` on `line`."
-  [ppu core regs line x]
+  [^PPU ppu core regs line x]
   (let [mask (bytes/word-at regs r/MASK)
-        palette (:palette ppu)
-        index
-        (if-not (pos? (bit-and mask 0x18))
-          ;; drawing off: the backdrop, or the palette entry v points to
-          (let [v (bit-and (bytes/word-at regs r/V) 0x3FFF)]
-            (if (>= v 0x3F00) (bit-and v 0x1F) 0))
-          (let [bit (- 15 (bytes/word-at regs r/X))
-                bg (if (and (bit-test mask 3) (or (bit-test mask 1) (>= x 8)))
-                     (bit-or (bit-and (bit-shift-right (bytes/word-at core BG-LO) bit) 1)
-                             (bit-shift-left (bit-and (bit-shift-right (bytes/word-at core BG-HI) bit) 1) 1))
-                     0)
-                bg-palette (bit-or (bit-and (bit-shift-right (bytes/word-at core AT-LO) bit) 1)
-                                   (bit-shift-left (bit-and (bit-shift-right (bytes/word-at core AT-HI) bit) 1) 1))
-                units (:units ppu)
-                found (if (and (bit-test mask 4) (or (bit-test mask 2) (>= x 8)))
-                        (sprite-at core units x)
-                        -1)
-                unit (bit-shift-right found 3)
-                color (bit-and found 3)
-                attr (when (>= found 0) (bytes/at units (+ 1 (* 4 unit))))]
-            (when (and (>= found 0) (pos? bg) (zero? unit) (== 1 (bytes/word-at core UNITS-0)) (< x 255))
-              (bytes/put-word! regs r/STATUS (bit-or (bytes/word-at regs r/STATUS) r/SPRITE-0-HIT)))
-            (cond
-              (and (>= found 0) (or (zero? bg) (not (bit-test attr 5))))
-              (bit-or 0x10 (bit-shift-left (bit-and attr 3) 2) color)
-              (pos? bg) (bit-or (bit-shift-left bg-palette 2) bg)
-              :else 0)))]
-    (bytes/put-word! (:picture ppu) (+ (* line width) x)
+        index (color-index ppu core regs mask x)]
+    (bytes/put-word! (.-picture ppu) (+ (* line width) x)
                      (bit-or (bit-shift-left (bit-shift-right mask 5) 6)
-                             (bit-and (bytes/at palette (r/palette-index index))
+                             (bit-and (bytes/at (.-palette ppu) (r/palette-index index))
                                       (if (bit-test mask 0) 0x30 0x3F))))))
 
 ;; ---------------------------------------------------------------------------
@@ -316,9 +334,9 @@
   "Run the PPU for one dot. `mem` is its video memory (nes.ppu.memory).
   Returns :vblank when vertical blank starts (the picture is finished),
   :pre-render when it ends, otherwise nil."
-  [ppu mem]
-  (let [core (:core ppu)
-        regs (:regs ppu)
+  [^PPU ppu mem]
+  (let [core (.-core ppu)
+        regs (.-regs ppu)
         line (bytes/word-at core LINE)
         dot (bytes/word-at core DOT)
         drawing (pos? (bit-and (bytes/word-at regs r/MASK) 0x18))
@@ -344,7 +362,7 @@
       (when (or (== dot 65) (<= 257 dot 320))
         (sprite-dot! ppu mem line dot)))
     (when (and (< line 240) (<= 1 dot 256))
-      (when (== dot 1) (bytes/put! (:drawn ppu) line (if drawing 1 0)))
+      (when (== dot 1) (bytes/put! (.-drawn ppu) line (if drawing 1 0)))
       (pixel! ppu core regs line (dec dot)))
     ;; on to the next dot
     (cond

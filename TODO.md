@@ -180,6 +180,9 @@ played. So combine them.
   Instructions tab and `nes.cpu.core`; nestest's whole log (8,991 lines) matches
 - [ ] **Faster core** – the step function allocates closures per instruction; whole frames
   run 1.0–1.2× jsnes's time now
+  - [x] 2026-12-13: numeric `==` instead of `=`/`contains?` on its paths: nestest 2.4 → 1.3 ms
+    (`npm run bench:cpu`), jsnes with our CPU 194 → about 230 fps
+  - [ ] The closures and volatiles (`index`, `rmw!`, `cross` ...) are still made per instruction
 - [ ] **A ClojureScript PPU**, then a whole console behind the `Emulator` protocol. A plan,
   step by step, in `docs/ppu_plan.md`: portable `.cljc`, by the dot, with a whole-frame
   renderer as its test oracle; first milestone, our own games running on our own console
@@ -206,7 +209,7 @@ played. So combine them.
     the CPU tab's "Run the game on: NES.cljs's own console". Our five games run on it in lockstep
     with jsnes, same RAM and picture every frame (`nes.machine-test`). It starts, ends frames and
     takes NMIs by jsnes's rules, so the two can be compared cycle for cycle. About 27 frames a
-    second in the browser so far. Two more jsnes differences found on the way: it never skips
+    second in the browser at first; 60 since 2026-12-13 (see "Speed" below). Two more jsnes differences found on the way: it never skips
     the odd frame's dot, and its $3000-$3EFF ignores the cartridge's mirroring
   - [ ] **Step 4 follow-ups** – our games' headless tests (`nes.cpu.harness`) on the real console,
     so their NMI budgets are measured rather than estimated; the bus monitor and code/data log
@@ -264,6 +267,13 @@ played. So combine them.
       - [ ] $A001 (turning the RAM at $6000 off, or read-only) is ignored, as in jsnes
   - [ ] **Background and Sprites tabs from `nes.ppu.render`** – instead of each decoding
     memory itself (the plan's step 2 suggested it; not done yet)
+- [x] **Speed: our console at full speed** (2026-12-13) – 24.5 → about 103 frames a second
+  in `npm run bench:cpu` (Star Run, 300 frames), and 60 (the display's rate) in the page. From
+  a profile: the records' fields read directly (`(.-core ppu)`, `(.-ppu m)`), not by keyword;
+  NMI checked when vertical blank starts or ends, not every dot; no `let` in expression
+  position on the per-dot and per-instruction paths (ClojureScript wraps those in a function);
+  numeric `==`. jsnes alone is still about 2.5× faster. Next, if needed: `tick!` and
+  `background-dot!` themselves (now most of the time), the CPU's closures
 - [ ] **An enhanced mode** – after our own PPU: options for any ROM (no sprite limit,
   overclocking without changing what's on screen, other master palettes), then a "meta-NES
   mapper" (per-tile palettes, a multiplier, more sprites, extra sound), and perhaps one day a
@@ -496,16 +506,17 @@ a JVM emulator could reuse it one day.
   `registers`, `disasm`, `cpu.reference`, `lens` and the lenses, `text-table`, `breakpoints`,
   `nametable`, `snapshot`, `sprites`, `rom`, `chr`, `code-log`, `routines`, `sha1`. Their tests
   are `.cljc` too and run on the JVM as well (`npm run test:jvm`, and in CI)
-- [ ] **More tests on the JVM** – the assembler's and games' tests run code on `nes.cpu.core`,
-  so they wait for the portable CPU core
-- [ ] **A portable CPU core** – `nes.cpu.core` keeps its registers in a JS object for speed;
-  a `deftype` with mutable fields and a bus protocol would work on both. nestest guards it
+- [ ] **More tests on the JVM** – the assembler's and games' tests moved to the toolkit repo
+  (2026-11-25); what's left here that runs code on `nes.cpu.core` could now run on the JVM too
+- [x] **A portable CPU core** (2026-11-26, #27-29) – `nes.cpu.core` is `.cljc`: a `Bus`
+  protocol, registers in an Int32Array through the `reg`/`set-reg!` macros, and nestest
+  passing on the JVM
 - [ ] **`nes.app.zip`** – unzipping uses the browser's `DecompressionStream`; the JVM has `java.util.zip`
-- [ ] **Split `nes.app.console`** into a portable controller (run, step, breakpoints) and the
-  browser's driver (animation frames, audio, Reagent state)
+- [x] **Split `nes.app.console`** (2026-11-25, #26) into the jobs it was doing
 - [ ] **Views: what to show, separately from how** – so another front end (HumbleUI?) can
   reuse the rows of the disassembly, the stack, the lens values, the schematic's layout
-- [ ] A JVM emulator also needs our own PPU, sound and mappers: those are jsnes today
+- [ ] A JVM emulator also needs sound. Our own PPU (`nes.ppu.*`, `.cljc`) and mappers 0-4
+  (`nes.cartridge`, `.cljc`) exist now; `nes.machine` is still `.cljs`
 
 ## Housekeeping
 
