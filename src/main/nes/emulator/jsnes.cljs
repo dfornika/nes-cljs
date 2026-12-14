@@ -179,9 +179,10 @@
           r nil
           :else (recur)))))
   (step-instruction! [_]
-    ;; single steps ignore breakpoints
+    ;; single steps ignore breakpoints, and show every bus access
     (let [flags (.-bpFlags state)]
       (set! (.-bpFlags state) nil)
+      (when-let [m (.-monitor state)] (monitor/watch-fully! m))
       (try
         (true? (step! nes state))
         (finally

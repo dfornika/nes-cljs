@@ -1,7 +1,8 @@
 (ns nes.ui.schematic
   "A live diagram of the NES: the chips on the cartridge and in the
   console, and the connections between them, lit up by real traffic on
-  the CPU's bus.
+  the CPU's bus (once the user switches live traffic on: watching the bus
+  slows the game down, a lot on slower phones).
 
   Loosely modelled on the 'Down To Basics' diagram in Nintendo Power
   #20 (January 1991), which put the cartridge's chips above the Control
@@ -473,31 +474,45 @@
 
 ;; ---------------------------------------------------------------------------
 
+(defn- live-switch []
+  [:label {:style {:display "inline-flex" :align-items "center" :gap "6px"
+                   :font-size "13px" :cursor "pointer" :margin-bottom "6px"}}
+   [:input {:type "checkbox" :checked @bus/live?
+            :on-change #(bus/set-live! (.. % -target -checked))}]
+   [:span [:strong "Show live traffic"]
+    [:span {:style muted} " (watches every access on the bus; can slow the game on slower devices)"]]])
+
 (defn- schematic-body []
   (let [{:keys [rom status]} @db
+        live? @bus/live?
         activity @bus/bus-activity
-        step? (and (= status :paused) (= :step (:kind activity)))
-        activity (if (or step? (= status :running)) activity {:counts {}})
+        step? (and live? (= status :paused) (= :step (:kind activity)))
+        activity (if (and live? (or step? (= status :running))) activity {:counts {}})
         header (:header rom)]
     [:div
+     [live-switch]
      [:div {:style (merge muted {:font-size "13px" :margin-bottom "6px"})}
-      (case status
-        :running "Live: traffic per second."
-        :paused (if step?
-                  "Paused: showing the traffic from the last step."
-                  "Paused. Use Step instruction or Step frame to see what one step does.")
-        "Load a ROM to see traffic.")]
+      (cond
+        (not live?) "Live traffic is off: switch it on to see the wires light up as the game runs."
+        :else
+        (case status
+          :running "Live: traffic per second."
+          :paused (if step?
+                    "Paused: showing the traffic from the last step."
+                    "Paused. Use Step instruction or Step frame to see what one step does.")
+          "Load a ROM to see traffic."))]
      [diagram header activity step?]
      [hover-info header activity step?]
      (when (and step? (seq (:accesses activity)))
        [step-accesses activity])
-     [bus-log]]))
+     (when live? [bus-log])]))
 
 (defn schematic-view
-  "The schematic tab. Turns the bus monitor on while it's showing."
+  "The schematic tab. Turns the bus monitor on while it's showing, if the
+  user has switched live traffic on."
   []
   (r/create-class
    {:display-name "schematic-view"
-    :component-did-mount #(bus/monitor-bus! true)
+    :component-did-mount #(bus/monitor-bus! @bus/live?)
     :component-will-unmount #(bus/monitor-bus! false)
     :reagent-render (fn [] [schematic-body])}))

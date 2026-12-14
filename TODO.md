@@ -21,6 +21,12 @@ committed to; pick whatever looks fun.
 - [ ] **Schematic follow-ups** – filter the bus log (PPU / APU / controllers / mapper);
   click a log line to jump to that register; show the mapper's current banks on the chip;
   draw the CIRAM A10 (mirroring) wire from the cartridge to video RAM
+- [x] **Schematic: don't slow the game** – live traffic is now a switch, off at first
+  and remembered (an older phone found the game unplayable with it on); the bus
+  watching is cheaper (numbered counters; RAM and ROM watched one frame in four and
+  scaled up). On a 4x-slowed browser: off 35 fps, same as other tabs; on 25 (was 18)
+- [ ] **Schematic on our console** – `nes.emulator.machine` doesn't watch the bus yet,
+  so the schematic stays dark there
 - [ ] **Sprite viewer follow-ups** – show the 8-sprites-per-scanline limit and sprite 0
   hit; highlight sprites drawn behind the background
 - [ ] **Background viewer follow-ups** – show mid-frame scroll changes (status bars) as
