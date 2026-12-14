@@ -252,7 +252,16 @@ played. So combine them.
       - [x] blargg's all-in-one test ROMs (MMC1) are in `test-roms/` (2026-11-27):
         `instr_test-v5/all_instrs` passes, and `ppu_vbl_nmi` fails only where its single
         ROM does; three more wait for a sound chip. Not yet tried on a real MMC1 game
-    - [ ] Mapper 4 (MMC3): needs IRQs in `nes.machine` and the PPU's A12 line
+    - [x] **Mapper 4 (MMC3)** (2026-12-13) – `nes.cartridge/Mmc3`: 8 KB program banks, 1 and
+      2 KB tile banks, mirroring, and the line counter. It counts rises of the PPU's address
+      line A12 (`nes.ppu.memory/AddressBus`, timed with `nes.ppu.core/clock`), and
+      `nes.machine` takes its IRQs. blargg's `mmc3_test_2` passes but for `6-MMC3_alt`
+      (the chip's other revision); `nes.machine-test` compares banks and mirroring with
+      jsnes. The PPU's sprite fetches now happen on dot 5 of each 8 (261 ...), and the
+      background's first pattern byte on dot 5 too, as on hardware, so A12 rises on time
+      - [ ] Not yet tried on a real MMC3 game; jsnes's MMC3 interrupts come on other lines
+        (it counts at the end of each line), so "Check against jsnes" will flag status bars
+      - [ ] $A001 (turning the RAM at $6000 off, or read-only) is ignored, as in jsnes
   - [ ] **Background and Sprites tabs from `nes.ppu.render`** – instead of each decoding
     memory itself (the plan's step 2 suggested it; not done yet)
 - [ ] **An enhanced mode** – after our own PPU: options for any ROM (no sprite limit,

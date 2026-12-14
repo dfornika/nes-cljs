@@ -31,6 +31,15 @@
     "Store `value` at PPU address `addr` ($0000-$3EFF). Writes to tile
     graphics in ROM are ignored, as on a real cartridge."))
 
+(defprotocol AddressBus
+  "For video memory that watches the PPU's address lines, not only what's
+  read and written (the MMC3 cartridge does: see nes.cartridge). Outside
+  drawing, the PPU's address bus shows v, so setting v with PPUADDR, or
+  moving it on with a PPUDATA access, changes the address lines without
+  any read."
+  (address! [m addr]
+    "The PPU's address lines now show `addr` ($0000-$3FFF)."))
+
 (defn nametable-offset
   "Where nametable address `addr` ($2000-$3EFF) is in nametable RAM, given
   the cartridge's `mirroring`. Bits 10 and 11 of the address pick one of the

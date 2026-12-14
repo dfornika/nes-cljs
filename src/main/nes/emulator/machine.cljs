@@ -1,6 +1,6 @@
 (ns nes.emulator.machine
   "An `Emulator` backed by NES.cljs's own console (nes.machine): our CPU,
-  our PPU, the cartridge types in nes.cartridge (mappers 0, 1, 2 and 3), and
+  our PPU, the cartridge types in nes.cartridge (mappers 0 to 4), and
   no sound yet.
 
   It does what nes.emulator.jsnes does, through the same protocols, so the

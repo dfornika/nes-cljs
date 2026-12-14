@@ -310,3 +310,107 @@
       (swap! seen assoc (.-prg-bank ^js (:cart m)) (hash (vec @(:pic (:ours p))))))
     (is (= (set (range 8)) (set (keys @seen))) "it went through all eight steps")
     (is (= 8 (count (set (vals @seen)))) "and each looked different")))
+
+(defn- mmc3-test-rom
+  "A tiny mapper 4 (MMC3) program, as an iNES file, in the style of
+  `mmc1-test-rom`. Every 16 frames it takes the next of eight steps,
+  k = 0-7, and in its NMI handler:
+
+    - switches 8 KB program banks k mod 4 in at $8000 and k mod 4 + 2 at
+      $A000 (R6, R7), and copies the first byte of each (the bank's
+      number) to RAM at $10 and $11
+    - switches tiles: 2 KB banks 2k and 2k + 16 (R0, R1), and 1 KB banks
+      32 + k, 40 + k, 48 + k, 56 + k (R2-R5); for k = 4-7 with the two
+      halves of the pattern tables swapped (bank select bit 7)
+    - draws the background from $0000 for even k, $1000 for odd
+    - sets vertical mirroring for even k, horizontal for odd, while the
+      screen shows the nametable at $2400 (as in `mmc1-test-rom`)
+
+  Its line counter's interrupts stay off: jsnes's MMC3 counts lines its
+  own way (see nes.cartridge/Mmc3), and blargg's mmc3_test_2 ROMs check
+  ours."
+  []
+  (let [syms {:ctrl 0x2000 :mask 0x2001 :status 0x2002 :scroll 0x2005 :addr 0x2006 :data 0x2007
+              :frames 0x00 :k 0x01 :swap 0x02 :bank-bytes 0x10}
+        set-addr (fn [a] [[:lda [:imm (bit-shift-right a 8)]] [:sta :addr]
+                          [:lda [:imm (bit-and a 0xFF)]] [:sta :addr]])
+        ;; A into bank register `r` (with the swap bit)
+        bank! (fn [r] [[:pha] [:lda [:imm r]] [:ora :swap] [:sta 0x8000] [:pla] [:sta 0x8001]])
+        fill (fn [label flip]
+               (let [l #(keyword (str (name label) "-" %))]
+                 [(set-addr (if (zero? flip) 0x2000 0x2400))
+                  [:lda [:imm 0]] [:ldx [:imm 32]]
+                  [:label (l "top")] [:sta :data] [:dex] [:bne (l "top")]
+                  [:ldy [:imm 3]]
+                  [:label (l "page")] [:ldx [:imm 0]]
+                  [:label (l "tile")] [:txa] [:eor [:imm flip]] [:sta :data] [:inx] [:bne (l "tile")]
+                  [:dey] [:bne (l "page")]
+                  [:label (l "end")] [:txa] [:eor [:imm flip]] [:sta :data] [:inx] [:cpx [:imm 224]] [:bne (l "end")]]))
+        ;; all the bank registers for step k (in A)
+        banks [[:sta :k]
+               [:and [:imm 4]] [:asl :a] [:asl :a] [:asl :a] [:asl :a] [:asl :a] [:sta :swap]
+               [:lda :k] [:and [:imm 3]] (bank! 6)
+               [:lda :k] [:and [:imm 3]] [:clc] [:adc [:imm 2]] (bank! 7)
+               [:lda 0x8000] [:sta :bank-bytes]
+               [:lda 0xA000] [:sta (inc 0x10)]
+               [:lda :k] [:asl :a] (bank! 0)
+               [:lda :k] [:asl :a] [:clc] [:adc [:imm 16]] (bank! 1)
+               [:lda :k] [:clc] [:adc [:imm 32]] (bank! 2)
+               [:lda :k] [:clc] [:adc [:imm 40]] (bank! 3)
+               [:lda :k] [:clc] [:adc [:imm 48]] (bank! 4)
+               [:lda :k] [:clc] [:adc [:imm 56]] (bank! 5)]
+        program [[:label :reset]
+                 [:sei] [:cld] [:ldx [:imm 0xFF]] [:txs]
+                 [:lda [:imm 0]] [:sta :frames] [:sta 0xE000]   ; line counter interrupts off
+                 [:bit :status]
+                 [:label :vblank-1] [:bit :status] [:bpl :vblank-1]
+                 [:label :vblank-2] [:bit :status] [:bpl :vblank-2]
+                 [:lda [:imm 0]] [:sta 0xA000]                  ; vertical mirroring
+                 [:lda [:imm 0]] banks
+                 (set-addr 0x3F00)
+                 [:ldx [:imm 0]]
+                 [:label :palette] [:lda :colours :x] [:sta :data] [:inx] [:cpx [:imm 32]] [:bne :palette]
+                 (fill :nt0 0)
+                 (fill :nt1 0xFF)
+                 [:label :vblank-3] [:bit :status] [:bpl :vblank-3]
+                 [:lda [:imm 0]] [:sta :scroll] [:sta :scroll]
+                 [:lda [:imm 0x81]] [:sta :ctrl]          ; NMI on, the nametable at $2400
+                 [:lda [:imm 0x0A]] [:sta :mask]          ; background on
+                 [:label :forever] [:jmp :forever]
+                 [:label :nmi]
+                 [:inc :frames]
+                 [:lda :frames] [:lsr :a] [:lsr :a] [:lsr :a] [:lsr :a] [:and [:imm 7]]
+                 banks
+                 [:lda :k] [:and [:imm 1]] [:sta 0xA000]  ; mirroring
+                 [:lda :k] [:and [:imm 1]] [:asl :a] [:asl :a] [:asl :a] [:asl :a]
+                 [:ora [:imm 0x81]] [:sta :ctrl]          ; which tiles the background uses
+                 [:rti]
+                 [:label :colours] [:db (repeat 2 [0x0F 0x16 0x2A 0x12 0x0F 0x27 0x1A 0x02
+                                                   0x0F 0x30 0x21 0x14 0x0F 0x19 0x28 0x06])]
+                 [:org 0xFFFA] [:dw :nmi :reset :nmi]]
+        code (:bytes (asm/assemble program {:org 0xC000 :symbols syms}))
+        ;; eight 8 KB banks: 0-5 filled with their number, 6 and 7 the code
+        prg (concat (for [b (range 6), _ (range 0x2000)] b) code)
+        ;; 64 banks of 1 KB, 64 tiles each, tile 0 blank in all
+        chr (for [b (range 64), t (range 64), plane (range 2), row (range 8)]
+              (if (zero? t)
+                0
+                (bit-and 0xFF (if (zero? plane)
+                                (+ (* t 7) (* row 13) (* b 61))
+                                (bit-xor (+ (* t 3) (* row 5) (* b 101)) 0x55)))))]
+    (assert (= 0x4000 (count code)))
+    (assert (= 0x10000 (count chr)))
+    (js/Uint8Array.from (clj->js (concat [0x4E 0x45 0x53 0x1A 4 8 0x40 0 0 0 0 0 0 0 0 0] prg chr)))))
+
+(deftest mmc3
+  ;; Mapper 4 (MMC3): program banks, tile banks (1 and 2 KB, and the swap)
+  ;; and mirroring. Compared with jsnes every frame (RAM and picture)
+  ;; through all eight steps, each look taken between two switches.
+  (let [p (pair (mmc3-test-rom))
+        seen (atom {})]                         ; k -> the picture's hash
+    (is (nil? (play! p 8)) "the first 8 frames")
+    (dotimes [i 9]
+      (is (nil? (play! p 16)) (str "16 more frames, " (inc i) " switches in"))
+      (swap! seen assoc (emu/cpu-peek (:emu (:ours p)) 0x01) (hash (vec @(:pic (:ours p))))))
+    (is (= (set (range 8)) (set (keys @seen))) "it went through all eight steps")
+    (is (= 8 (count (set (vals @seen)))) "and each looked different")))

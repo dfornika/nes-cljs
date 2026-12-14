@@ -13,7 +13,8 @@
   mapper 0 (NROM, the simplest: no switching), which is what every game
   made with cartridj is so far, mapper 1 (MMC1: switches everything,
   mirroring included), mapper 2 (UxROM: one switchable bank of
-  program ROM) and mapper 3 (CNROM: switchable tiles).
+  program ROM), mapper 3 (CNROM: switchable tiles) and mapper 4 (MMC3:
+  finer switching, and an interrupt partway down the picture).
 
   See https://www.nesdev.org/wiki/Mapper"
   (:refer-clojure :exclude [load])
@@ -240,6 +241,161 @@
                  (+ (bit-and chr0 0x1E) (bit-shift-right addr 12)))]
       (+ (* (mod bank banks) 0x1000) (bit-and addr 0x0FFF)))))
 
+;; ---------------------------------------------------------------------------
+;; Cartridges that interrupt the CPU, and need to know the time
+
+(defprotocol Irq
+  "For cartridges that can interrupt the CPU (the MMC3)."
+  (irq-since [cart]
+    "When the cartridge pulled the CPU's IRQ line down to ask for an
+    interrupt, by its clock (see `Clocked`), or -1 if it isn't."))
+
+(defprotocol Clocked
+  "For cartridges that need to measure time (the MMC3, to tell a real
+  change on the PPU's address lines from a blip)."
+  (connect-clock! [cart clock] "From now on, `(clock)` gives the PPU's dots so far (nes.ppu.core/clock)."))
+
+;; Mapper 4, the MMC3 chip: switching like MMC1's, but finer, and a counter
+;; of lines that can interrupt the CPU partway down the picture. That's
+;; how Super Mario Bros. 3 keeps its status bar still while the level
+;; scrolls: the interrupt comes where the bar starts, and the game changes
+;; the scroll there.
+;;
+;; Registers, in pairs (even and odd addresses in each 8 KB):
+;;
+;;   $8000 even  bank select: CP---RRR
+;;                 RRR  which of the 8 bank registers $8001 writes next
+;;                 P    program mode: 0 $8000 switchable, $C000 fixed to
+;;                      the second last bank; 1 the other way round
+;;                 C    tile mode: 1 swaps the two halves of the pattern tables
+;;   $8001 odd   bank data, into register RRR:
+;;                 R0 R1     2 KB of tiles at $0000, $0800 (C=0)
+;;                 R2 to R5  1 KB of tiles at $1000, $1400, $1800, $1C00
+;;                 R6 R7     8 KB of program at $8000 (or $C000), $A000
+;;               The last 8 KB bank is always at $E000.
+;;   $A000 even  mirroring: 0 vertical, 1 horizontal
+;;   $A001 odd   program RAM protection (not here, below)
+;;   $C000 even  the counter's reload value
+;;   $C001 odd   reload the counter at its next clock
+;;   $E000 even  interrupts off, and let go of one that's waiting
+;;   $E001 odd   interrupts on
+;;
+;; The counter. The chip can't see the PPU's line number, but it can see
+;; bit 12 of the PPU's address lines ('A12'), and it counts the times A12
+;; goes up. A game that takes its background tiles from $0000 and its
+;; sprites from $1000 (the usual way) makes A12 go up once a line, at dot
+;; 261, when the sprites' fetches start. Each count: if the counter is 0,
+;; or a reload was asked for, it's set to the reload value; if not, it
+;; goes down by 1. Then if it's 0 and interrupts are on, the chip pulls the
+;; CPU's IRQ line. A game sets the reload value to the number of lines it
+;; wants to wait.
+;;
+;; A12 also goes up and down within a line, between fetches: the chip
+;; ignores a rise unless A12 was low for a while first (about 3 CPU
+;; cycles; here, 10 dots). So it really counts lines, not fetches.
+;;
+;; Where this differs from a real MMC3:
+;; - $A001 can turn the RAM at $6000 off or make it read-only; ignored here,
+;;   as in jsnes (the MMC6, a near twin, uses the same bits differently, and
+;;   some files with mapper 4 are MMC6 games).
+;; - There are two revisions of the chip, which differ when the reload value
+;;   is 0. This is the later one (Super Mario Bros. 3, Mega Man 3): blargg's
+;;   mmc3_test_2/6-MMC3_alt checks the earlier one, and fails here.
+;;
+;; And jsnes's MMC3 (jsnes/src/mappers/mapper4.js) counts at the end of every
+;; line instead of watching A12, and reloads differently, so the two
+;; consoles' interrupts can come on different lines.
+;;
+;; See https://www.nesdev.org/wiki/MMC3
+(defn- mmc3-tile-offset
+  "Where tile address `addr` ($0000-$1FFF) is in the MMC3's tile memory,
+  given its bank select byte and bank registers."
+  [chr-mem select banks addr]
+  (let [;; tile mode 1 swaps the halves: $0000 is laid out as $1000 is in mode 0
+        a (if (bit-test select 7) (bit-xor addr 0x1000) addr)
+        kb (bit-shift-right a 10)                         ; which 1 KB: 0-7
+        bank (if (< kb 4)
+               ;; R0, R1: 2 KB each, so their lowest bit is ignored
+               (+ (bit-and (bytes/at banks (bit-shift-right kb 1)) 0xFE) (bit-and kb 1))
+               (bytes/at banks (- kb 2)))
+        n (max 1 (quot (bytes/size chr-mem) 0x400))]
+    (+ (* (mod bank n) 0x400) (bit-and a 0x3FF))))
+
+(deftype Mmc3 [prg-rom prg-ram chr-mem chr-ram? nametables four-screen?
+               banks                                          ; R0-R7 (a byte array)
+               ^:mutable ^:unsynchronized-mutable select     ; the last $8000 write
+               ^:mutable ^:unsynchronized-mutable mirrors
+               ^:mutable ^:unsynchronized-mutable reload     ; $C000
+               ^:mutable ^:unsynchronized-mutable counter
+               ^:mutable ^:unsynchronized-mutable reload?    ; $C001 written
+               ^:mutable ^:unsynchronized-mutable enabled?   ; $E001 / $E000
+               ^:mutable ^:unsynchronized-mutable irq        ; when the IRQ line was pulled, or -1
+               ^:mutable ^:unsynchronized-mutable a12        ; 0 or 1, as last seen
+               ^:mutable ^:unsynchronized-mutable low-since  ; when A12 went low
+               ^:mutable ^:unsynchronized-mutable clock]     ; nil, or a function
+  Cartridge
+  (cpu-read [_ addr]
+    (cond
+      (>= addr 0x8000)
+      (let [n (quot (bytes/size prg-rom) 0x2000)
+            slot (bit-and (bit-shift-right addr 13) 3)      ; 0-3: $8000 $A000 $C000 $E000
+            ;; program mode 1 swaps $8000 and $C000
+            slot (if (and (bit-test select 6) (even? slot)) (bit-xor slot 2) slot)
+            bank (case slot
+                   0 (bytes/at banks 6)
+                   1 (bytes/at banks 7)
+                   2 (- n 2)
+                   3 (- n 1))]
+        (bytes/at prg-rom (+ (* (mod bank n) 0x2000) (bit-and addr 0x1FFF))))
+      (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
+      :else nil))
+  (cpu-write! [_ addr value]
+    (cond
+      (>= addr 0x8000)
+      (case (bit-or (bit-and addr 0x6000) (bit-and addr 1))
+        0x0000 (set! select value)
+        0x0001 (bytes/put! banks (bit-and select 7) value)
+        0x2000 (when-not four-screen? (set! mirrors (if (bit-test value 0) :horizontal :vertical)))
+        0x2001 nil
+        0x4000 (set! reload value)
+        0x4001 (do (set! counter 0) (set! reload? true))
+        0x6000 (do (set! enabled? false) (set! irq -1))
+        0x6001 (set! enabled? true))
+      (>= addr 0x6000) (bytes/put! prg-ram (- addr 0x6000) value)))
+  (prg [_] prg-rom)
+  (chr [_] chr-mem)
+  Irq
+  (irq-since [_] irq)
+  Clocked
+  (connect-clock! [_ f] (set! clock f))
+  Mirroring
+  (mirroring [_] mirrors)
+  memory/AddressBus
+  (address! [_ addr]
+    (let [high (bit-and (bit-shift-right addr 12) 1)]
+      (when-not (== high a12)
+        (set! a12 high)
+        (if (zero? high)
+          (set! low-since (if clock (clock) 0))
+          ;; a rise, after long enough low: a count
+          (when (or (nil? clock) (>= (- (clock) low-since) 10))
+            (if (or (zero? counter) reload?)
+              (do (set! counter reload) (set! reload? false))
+              (set! counter (dec counter)))
+            (when (and (zero? counter) enabled? (neg? irq))
+              (set! irq (if clock (clock) 0))))))))
+  memory/VideoMemory
+  (video-read [this addr]
+    (memory/address! this addr)
+    (if (< addr 0x2000)
+      (bytes/at chr-mem (mmc3-tile-offset chr-mem select banks addr))
+      (bytes/at nametables (memory/nametable-offset mirrors addr))))
+  (video-write! [this addr value]
+    (memory/address! this addr)
+    (if (< addr 0x2000)
+      (when chr-ram? (bytes/put! chr-mem (mmc3-tile-offset chr-mem select banks addr) value))
+      (bytes/put! nametables (memory/nametable-offset mirrors addr) value))))
+
 (def mappers
   "The mappers this console has, by iNES number: the functions that make
   each one's cartridge from its parts."
@@ -249,6 +405,13 @@
        ;; at $C000, where the CPU looks for it), the rest zero, and the
        ;; header's mirroring until the game sets its own.
        (->Mmc1 prg-rom prg-ram chr-mem chr-ram? (bytes/make (memory/nametable-ram-size mirroring)) 0 0 0x0C 0 0 0 mirroring))
+   4 (fn [{:keys [prg-rom prg-ram chr-mem chr-ram? mirroring]}]
+       ;; Every register 0 at power on (a real one's are random), so the
+       ;; first and second program banks are at $8000 and $A000 until the
+       ;; game picks; the last bank, with the reset code, is at $E000.
+       (->Mmc3 prg-rom prg-ram chr-mem chr-ram? (bytes/make (memory/nametable-ram-size mirroring))
+               (= mirroring :four-screen) (let [b (bytes/make 8)] (bytes/put! b 7 1) b)
+               0 mirroring 0 0 false false -1 0 0 nil))
    2 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Uxrom prg-rom prg-ram chr-mem video 0))
    3 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Cnrom prg-rom prg-ram chr-mem video 0))})
 

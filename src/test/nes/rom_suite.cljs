@@ -37,7 +37,13 @@
    "cpu_interrupts_v2/cpu_interrupts.nes"
    {:code 1 :text "While running test 1 of 5"
     :why (str no-apu "its tests make the sound chip's frame interrupt (IRQ). "
-              "(jsnes fails it too, at the same test.)")}})
+              "(jsnes fails it too, at the same test.)")}
+   "mmc3_test_2/6-MMC3_alt.nes"
+   {:code 2
+    :why (str "There are two revisions of the MMC3, which differ when the line counter "
+              "is reloaded with 0. Ours is the later one (Super Mario Bros. 3, Mega Man 3), "
+              "which 5-MMC3 checks and passes; this ROM checks the earlier one (Crystalis). "
+              "Expected to fail.")}})
 
 (deftest test-roms
   (doseq [[folder files] t/roms
