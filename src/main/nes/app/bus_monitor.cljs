@@ -2,6 +2,9 @@
   "Watching the CPU's bus, for the Schematic tab: what happened on it since
   the last look, and a rolling log of the I/O registers it read and wrote.
   Off unless the Schematic tab turns it on, since it slows the game down.
+  The Schematic tab only turns it on if the user has switched its live
+  traffic on (`live?`), which is off at first and remembered between
+  visits: on slower phones the live view can make the game unplayable.
 
   The setting is kept for games loaded later: nes.app.console calls
   `attach!` on each new emulator."
@@ -16,6 +19,13 @@
 (defonce bus-log (r/atom []))
 (def ^:private bus-log-size 200)
 (defonce ^:private last-sample-ms (atom nil))
+
+(def ^:private storage-key "nes-cljs.schematic-live")
+
+(defonce live?
+  ;; Has the user switched the Schematic's live traffic on?
+  (r/atom (try (= "on" (.getItem js/localStorage storage-key))
+               (catch :default _ false))))
 
 (defn on?
   "Is the bus being watched?"
@@ -62,3 +72,12 @@
                              (if (> (count log) bus-log-size)
                                (subvec log (- (count log) bus-log-size))
                                log)))))))))
+
+(defn set-live!
+  "Switch the Schematic's live traffic on or off, remember the choice, and
+  start or stop watching the bus to match."
+  [on?]
+  (reset! live? on?)
+  (try (.setItem js/localStorage storage-key (if on? "on" "off"))
+       (catch :default _ nil))
+  (monitor-bus! on?))
