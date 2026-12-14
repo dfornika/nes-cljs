@@ -506,16 +506,17 @@ a JVM emulator could reuse it one day.
   `registers`, `disasm`, `cpu.reference`, `lens` and the lenses, `text-table`, `breakpoints`,
   `nametable`, `snapshot`, `sprites`, `rom`, `chr`, `code-log`, `routines`, `sha1`. Their tests
   are `.cljc` too and run on the JVM as well (`npm run test:jvm`, and in CI)
-- [ ] **More tests on the JVM** – the assembler's and games' tests run code on `nes.cpu.core`,
-  so they wait for the portable CPU core
-- [ ] **A portable CPU core** – `nes.cpu.core` keeps its registers in a JS object for speed;
-  a `deftype` with mutable fields and a bus protocol would work on both. nestest guards it
+- [ ] **More tests on the JVM** – the assembler's and games' tests moved to the toolkit repo
+  (2026-11-25); what's left here that runs code on `nes.cpu.core` could now run on the JVM too
+- [x] **A portable CPU core** (2026-11-26, #27-29) – `nes.cpu.core` is `.cljc`: a `Bus`
+  protocol, registers in an Int32Array through the `reg`/`set-reg!` macros, and nestest
+  passing on the JVM
 - [ ] **`nes.app.zip`** – unzipping uses the browser's `DecompressionStream`; the JVM has `java.util.zip`
-- [ ] **Split `nes.app.console`** into a portable controller (run, step, breakpoints) and the
-  browser's driver (animation frames, audio, Reagent state)
+- [x] **Split `nes.app.console`** (2026-11-25, #26) into the jobs it was doing
 - [ ] **Views: what to show, separately from how** – so another front end (HumbleUI?) can
   reuse the rows of the disassembly, the stack, the lens values, the schematic's layout
-- [ ] A JVM emulator also needs our own PPU, sound and mappers: those are jsnes today
+- [ ] A JVM emulator also needs sound. Our own PPU (`nes.ppu.*`, `.cljc`) and mappers 0-4
+  (`nes.cartridge`, `.cljc`) exist now; `nes.machine` is still `.cljs`
 
 ## Housekeeping
 
