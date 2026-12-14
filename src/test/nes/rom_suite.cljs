@@ -37,13 +37,7 @@
    "cpu_interrupts_v2/cpu_interrupts.nes"
    {:code 1 :text "While running test 1 of 5"
     :why (str no-apu "its tests make the sound chip's frame interrupt (IRQ). "
-              "(jsnes fails it too, at the same test.)")}
-   "ppu_read_buffer/test_ppu_read_buffer.nes"
-   {:code 67
-    :why (str "Sprite DMA from page $20 ($4014 <- $20): a real DMA reads $2000-$20FF "
-              "one byte at a time, so it reads the PPU's registers, with their side effects "
-              "($2007 moves on, $2002 clears vblank). Ours copies the page at once with "
-              "nes.machine's peek-cpu, which has no side effects. Every other check passes.")}})
+              "(jsnes fails it too, at the same test.)")}})
 
 (deftest test-roms
   (doseq [[folder files] t/roms
