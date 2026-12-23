@@ -154,6 +154,25 @@ try {
     });
   }
 
+  await step('a ROM and its names file open together', async () => {
+    const rom = path.join(siteDir, 'roms/cartridj/hopper.nes');
+    const text = fs.readFileSync(path.join(siteDir, 'roms/cartridj/hopper.debug.edn'), 'utf8');
+    const names = extra => ({name: 'mine.debug.edn', mimeType: 'text/plain',
+                             buffer: Buffer.from(text.replace('{', '{' + extra))});
+    const game = {name: 'mine.nes', mimeType: 'application/octet-stream', buffer: fs.readFileSync(rom)};
+    const input = page.locator('input[type=file]').first();
+    // names from another build are refused, but the game still plays
+    await input.setInputFiles([names(':sha1 "0123" '), game]);
+    await page.waitForSelector('.rom-name:has-text("mine")');
+    await page.waitForSelector('text=/different build/');
+    await page.click('button:text-is("Lens")');
+    check(await page.locator('td:text-is("rt.state")').count() === 0, 'names from a different build are refused');
+    // the right ones, by themselves, are for the game that's playing
+    await input.setInputFiles([names('')]);
+    await page.waitForSelector('td:text-is("rt.state")');
+    check(await page.locator('text=/different build/').count() === 0, "a ROM's own names file gives it a lens");
+  });
+
   await step('Star Run scrolls', async () => {
     // Run right: the camera follows, and the picture changes as the
     // background scrolls (the left edge of the screen shows other blocks).
