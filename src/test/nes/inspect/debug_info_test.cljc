@@ -24,6 +24,14 @@
   (is (= "player.x" (di/display-name :player/x)))
   (is (= "player.x" (di/display-name "player.x"))))
 
+(deftest names-for-another-build
+  (let [names {:labels {:main 0x8000} :sha1 "aaa"}]
+    (is (nil? (di/problem names "aaa")))
+    (is (re-find #"different build" (di/problem names "bbb")))
+    (is (nil? (di/problem (dissoc names :sha1) "bbb")) "a file that doesn't say is believed")
+    (is (re-find #"isn't a names file" (di/problem [1 2] "aaa")))
+    (is (re-find #"isn't a names file" (di/problem nil "aaa")))))
+
 (deftest a-lens-from-the-variables
   (let [fields (di/lens-fields mem)]
     (is (= [[:frame [:u8 0]]

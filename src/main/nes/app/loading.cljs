@@ -58,12 +58,45 @@
 
     :else (console/load-bytes! file-name bytes)))
 
-(defn load-file!
-  "Load a ROM from a browser File (from a file picker or drag-and-drop):
-  a .nes file, or a .zip or .gz with one inside."
-  [^js file]
-  (-> (.arrayBuffer file)
-      (.then #(load-any! (.-name file) (js/Uint8Array. %)))))
+(defn- names-file? [^js file]
+  (some? (re-find #"(?i)\.edn$" (.-name file))))
+
+(defn- use-names!
+  "Use the names file called `file-name`, with this `text`, for the game that's in the console."
+  [file-name text]
+  (let [sha1 (get-in @db [:rom :sha1])
+        names (try (debug-info/read-names text) (catch :default _ nil))]
+    (if-let [problem (debug-info/problem names sha1)]
+      (fail! (str "The names in " file-name " aren't being used: " problem "."))
+      (do (debug-info/install! sha1 names)
+          ;; (so the inspectors are drawn again, with the names)
+          (swap! db #(-> % (assoc-in [:rom :names] file-name) (assoc :error nil)))))))
+
+(defn load-files!
+  "Load a game from browser Files (from a file picker or drag-and-drop): a
+  .nes file, or a .zip or .gz with one inside, and its names file (.edn: see
+  nes.inspect.debug-info) if that's there too. A names file by itself is for the
+  game that's already in the console."
+  [files]
+  (let [^js names (first (filter names-file? files))
+        ^js game (first (remove names-file? files))]
+    (when (or names game)
+      (-> (if game
+            (-> (.arrayBuffer game)
+                (.then (fn [buffer]
+                         (swap! db assoc :error nil)
+                         (load-any! (.-name game) (js/Uint8Array. buffer)))))
+            (js/Promise.resolve nil))
+          (.then #(when names (.text names)))
+          (.then (fn [text]
+                   (cond
+                     (nil? text) nil
+                     (nil? (:rom @db)) (when-not (:error @db)
+                                         (fail! (str (.-name names) " has a game's names in it. Open it together with the game's .nes file.")))
+                     ;; if the game didn't load, the console still has the one before
+                     (and game (:error @db)) nil
+                     :else (use-names! (.-name names) text))))
+          (.catch #(fail! (str "Couldn't read the file: " (ex-message %))))))))
 
 (defn- fetch!
   "A promise of what's at `url`: (.arrayBuffer response) or (.text response)."

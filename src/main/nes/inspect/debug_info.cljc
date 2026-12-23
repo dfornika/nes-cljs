@@ -14,7 +14,11 @@
      :labels      {:main 0x8012 ...}              ; places in the code
      :memory      {:variables [{:name :kind :type :addr :size :doc} ...]
                    :symbols   {:player/x 0x04 ...}}  ; what's where in RAM
-     :subroutines [{:name :doc} ...]}               ; what the code is for
+     :subroutines [{:name :doc} ...]                ; what the code is for
+     :sha1        \"1f8a...\"}                       ; which build it's for (optional)
+
+  Addresses move whenever a game is built again, so a names file only fits
+  the build it came with. If it has a :sha1 (see nes.rom/rom-hash) we can tell.
 
   Other games have only the names every NES game shares: the hardware
   registers, like PPUCTRL at $2000.
@@ -125,6 +129,17 @@
   "A names file's text, read."
   [text]
   (edn/read-string text))
+
+(defn problem
+  "Why `names` (a names file, read) can't be used for the ROM with this SHA-1, in
+  words, or nil if it can. A file with no :sha1 is taken at its word."
+  [names sha1]
+  (cond
+    (not (and (map? names) (or (map? (:labels names)) (map? (:memory names)))))
+    "it isn't a names file (labels and variables, as EDN)"
+
+    (and (:sha1 names) (not= sha1 (:sha1 names)))
+    "it's from a different build of the game, so its addresses would be wrong. Build the game again, and open the two new files together"))
 
 (defn install!
   "Use the names in `names` (a names file, read) for the ROM with this

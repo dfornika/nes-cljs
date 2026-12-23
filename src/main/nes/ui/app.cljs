@@ -96,14 +96,16 @@
   (let [input (atom nil)]
     (fn []
       [:<>
-       [:button {:on-click #(some-> ^js @input (.click))} "Open ROM…"]
+       [:button {:on-click #(some-> ^js @input (.click))
+                 :title "A .nes file (or a .zip with one inside). If the game has a names file (.debug.edn), choose both, and the Lens and CPU tabs can use its names."}
+        "Open ROM…"]
        [:input {:type "file"
-                :accept ".nes,.zip,.gz"
+                :multiple true
+                :accept ".nes,.zip,.gz,.edn"
                 :ref #(reset! input %)
                 :style {:display "none"}
                 :on-change (fn [^js e]
-                             (when-let [f (aget (.. e -target -files) 0)]
-                               (loading/load-file! f))
+                             (loading/load-files! (array-seq (js/Array.from (.. e -target -files))))
                              ;; so choosing the same file again still fires
                              (set! (.. e -target -value) ""))}]])))
 
@@ -148,7 +150,7 @@
        [:small {:style {:color "#57606a"}} "(muted while not at 1×)"])]))
 
 (defn- screen-area
-  "The screen, which you can also drop a .nes file onto."
+  "The screen, which you can also drop a .nes file onto (and its names file)."
   []
   (let [dragging? (r/atom false)]
     (fn []
@@ -160,8 +162,7 @@
                :on-drop (fn [^js e]
                           (.preventDefault e)
                           (reset! dragging? false)
-                          (when-let [f (aget (.. e -dataTransfer -files) 0)]
-                            (loading/load-file! f)))}
+                          (loading/load-files! (array-seq (js/Array.from (.. e -dataTransfer -files)))))}
          [screen/canvas {:fill? true}]
          [overlay-view/layer]
          (when (contains? #{nil :empty} status)
