@@ -63,6 +63,10 @@
     (is (= [{:space :cpu :addr 0x20 :value 0}] (lens/writes s [:bits 0x20 {:a 0 :d 3}] [:d] false)))
     (is (= [{:space :cpu :addr 0x10 :value 0x12} {:space :cpu :addr 0x11 :value 0x34}]
            (lens/writes s [:bcd 0x10 2] 1234)))
+    (let [spec [:bcd-le 0x10 3]
+          written (lens/writes s spec 12345)]
+      (is (= [[0x10 0x45] [0x11 0x23] [0x12 0x01]] (map (juxt :addr :value) written)) "last digits first")
+      (is (= 12345 (lens/read-field (snap-with (into {} (map (juxt :addr :value) written)) []) spec))))
     (is (= [{:space :cpu :addr 0x11 :value 5}]
            (lens/writes s [:struct 0x10 [:x :u8 :y :u8]] [:y] 5)))
     (is (= [{:space :cpu :addr 0x12 :value 5}] (lens/writes s [:array 0x10 4 :u8] [2] 5)))
