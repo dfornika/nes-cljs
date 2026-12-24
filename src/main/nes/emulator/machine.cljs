@@ -6,7 +6,8 @@
   It does what nes.emulator.jsnes does, through the same protocols, so the
   app can use either. A few things only jsnes has so far: the bus monitor,
   the code/data log, and other mappers."
-  (:require [nes.bytes :as bytes]
+  (:require [nes.apu.core :as apu]
+            [nes.bytes :as bytes]
             [nes.cartridge :as cart]
             [nes.cpu.core :as cpu]
             [nes.emulator :as emu]
@@ -20,12 +21,13 @@
 
 (defrecord MachineEmulator [^js state]
   ;; state: #js {:m the machine, :file the iNES file, :onFrame, :sink (for sound),
-  ;;             :out (a picture buffer)}
+  ;;             :muted (channels), :out (a picture buffer)}
   emu/Emulator
   (load-rom! [_ bytes]
     (let [file (js/Uint8Array.from bytes)]
       (set! (.-m state) (machine/create file emu/sample-rate))
       (machine/set-sink! (.-m state) (.-sink state))
+      (apu/mute! (:apu (.-m state)) (.-muted state))
       (set! (.-file state) file)
       (machine/set-breakpoints! (.-m state) (.-bps state))))
   (press-reset! [_] (machine/press-reset! (.-m state)))
@@ -131,6 +133,14 @@
   (cpu-in-use [_] :cljs)
   (cpu-stats [_] nil)
 
+  emu/Sound
+  (sound-channels [_] (some-> (.-m state) :apu apu/channels))
+  (record-waves! [_ on?] (some-> (.-m state) :apu (apu/record-waves! on?)))
+  (sound-wave [_ channel] (apu/wave (:apu (.-m state)) channel))
+  (mute-channels! [_ channels]
+    (set! (.-muted state) channels)
+    (some-> (.-m state) :apu (apu/mute! channels)))
+
   emu/Debug
   (set-breakpoints! [_ bps]
     (set! (.-bps state) bps)
@@ -140,7 +150,7 @@
   "Make an emulator backed by nes.machine. `on-frame` is called with a
   Uint32Array of 256x240 pixels (0x00BBGGRR) each time a frame finishes."
   [{:keys [on-frame]}]
-  (->MachineEmulator #js {:m nil :file nil :onFrame on-frame :sink nil :bps []
+  (->MachineEmulator #js {:m nil :file nil :onFrame on-frame :sink nil :muted #{} :bps []
                           :out (js/Uint32Array. (* 256 240))}))
 
 (defn match-jsnes!

@@ -131,6 +131,38 @@
       (is (= 0x10 (apu/status a)) "never ends")
       (is (not (apu/irq? a))))))
 
+(deftest looking-and-listening
+  (let [notes [[0x4015 0x0F] [0x4000 0xB7] [0x4002 253] [0x4003 0x08]
+               [0x4008 0xFF] [0x400A 253] [0x400B 0x08]]
+        sound (fn [a] (loop [n 100000, out []]
+                        (if (pos? n) (recur (dec n) (if (apu/tick! a) (conj out (apu/sample a)) out)) out)))
+        a (apply chip notes)]
+    (apu/record-waves! a true)
+    (sound a)
+    (testing "what the channels are doing"
+      (let [{:keys [pulse-1 pulse-2 triangle noise dmc]} (apu/channels a)]
+        (is (= [true 7 2 false] ((juxt :playing? :volume :duty :fading?) pulse-1)))
+        (is (< 440 (:hz pulse-1) 441))
+        (is (:playing? triangle))
+        (is (< 220 (:hz triangle) 221))
+        (is (= [false false false] (map :playing? [pulse-2 noise dmc])))))
+    (testing "their waves"
+      (is (= apu/wave-size (count (apu/wave a :pulse-1))))
+      (is (= #{0 7} (set (apu/wave a :pulse-1))))
+      ;; 43 ms of 440 Hz
+      (is (<= 18 (rises (apu/wave a :pulse-1)) 19))
+      (is (= #{0} (set (apu/wave a :noise)))))
+    (testing "muting: only the sound changes"
+      (let [b (apply chip notes), silent (apply chip notes)]
+        (apu/mute! b #{:triangle})
+        (sound b)
+        (is (= (apu/levels a) (apu/levels b)))
+        (is (= (apu/status a) (apu/status b)))
+        (is (= #{0.0 (apu/mix 7 0 0 0 0)}
+               (set (filter #{0.0 (apu/mix 7 0 0 0 0)} (sound b)))) "just the pulse")
+        (apu/mute! silent (set apu/channel-ids))
+        (is (every? zero? (rest (sound silent))))))))
+
 (deftest mixing
   (is (= 0.0 (apu/mix 0 0 0 0 0)))
   (is (< 0.99 (apu/mix 15 15 15 15 127) 1.01) "everything at its loudest")

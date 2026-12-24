@@ -17,6 +17,7 @@
             [nes.app.checking :as checking]
             [nes.app.current :as current]
             [nes.app.screen :as screen]
+            [nes.app.sound :as sound]
             [nes.app.state :refer [db]]
             [nes.emulator :as emu]
             [nes.emulator.jsnes :as jsnes]
@@ -370,6 +371,7 @@
                        (checking/keep-picture! pixels))
             e ((if (= @machine-choice :nes-cljs) machine/create jsnes/create) {:on-frame on-frame})]
         (emu/set-audio-sink! e on-audio-sample)
+        (emu/mute-channels! e (sound/muted))
         (emu/load-rom! e bytes)
         (bus/attach! e)
         (emu/set-breakpoints! e (breaks/breakpoints))

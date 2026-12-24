@@ -48,7 +48,8 @@
 
 (defrecord APU
            [state     ; 32-bit words: the channels' (nes.apu.channels), then these below
-            signal])  ; floating-point numbers: the mixer's
+            signal    ; floating-point numbers: the mixer's
+   waves])   ; bytes: each channel's last `wave-size` levels, for showing
 
 (def ^:const cpu-hz "CPU cycles per second (NTSC)." 1789773)
 
@@ -85,7 +86,14 @@
 (def ^:const DMC-IRQ 124)      ; 1 while the DMC's interrupt waits
 (def ^:const DMC-WANTS 125)    ; 1 while it waits for a byte from the bus
 (def ^:const DMC-START 126)    ; cycles until a sample just started asks for its first
-(def ^:const state-size 128)
+;; for looking and listening (see the end of this file)
+(def ^:const MUTED 127)        ; a bit for each of `channel-ids`, 1 to leave it out
+(def ^:const RECORDING 128)    ; 1 to keep the channels' levels in `waves`
+(def ^:const WAVE-AT 129)      ; where in `waves` the next ones go
+(def ^:const state-size 130)
+
+(def channel-ids "The five channels." [:pulse-1 :pulse-2 :triangle :noise :dmc])
+(def ^:const wave-size "How many samples of each channel `waves` holds: 43 ms." 2048)
 
 ;; `signal`
 (def ^:const LEVEL 0)          ; the mixed signal now
@@ -197,9 +205,24 @@
 (defn- mix! [a signal]
   (add-up! a signal)
   (bytes/put-word! a CHANGED 0)
-  (bytes/put-double! signal LEVEL
-                     (mix (ch/pulse-level a ch/PULSE-1) (ch/pulse-level a ch/PULSE-2)
-                          (ch/triangle-level a) (ch/noise-level a) (bytes/word-at a DMC-LEVEL))))
+  (let [muted (bytes/word-at a MUTED)]
+    (bytes/put-double! signal LEVEL
+                       (mix (if (bit-test muted 0) 0 (ch/pulse-level a ch/PULSE-1))
+                            (if (bit-test muted 1) 0 (ch/pulse-level a ch/PULSE-2))
+                            (if (bit-test muted 2) 0 (ch/triangle-level a))
+                            (if (bit-test muted 3) 0 (ch/noise-level a))
+                            (if (bit-test muted 4) 0 (bytes/word-at a DMC-LEVEL))))))
+
+(defn- keep-levels!
+  "Add the channels' present levels to `waves`."
+  [a waves]
+  (let [at (bytes/word-at a WAVE-AT)]
+    (bytes/put! waves at (ch/pulse-level a ch/PULSE-1))
+    (bytes/put! waves (+ at wave-size) (ch/pulse-level a ch/PULSE-2))
+    (bytes/put! waves (+ at (* 2 wave-size)) (ch/triangle-level a))
+    (bytes/put! waves (+ at (* 3 wave-size)) (ch/noise-level a))
+    (bytes/put! waves (+ at (* 4 wave-size)) (bytes/word-at a DMC-LEVEL))
+    (bytes/put-word! a WAVE-AT (bit-and (inc at) (dec wave-size)))))
 
 (defn- finish-sample! [a signal]
   (add-up! a signal)
@@ -432,7 +455,7 @@
                    DMC-TIMER (- (first dmc-periods) 2)
                    DMC-LEFT 8, DMC-SILENT 1, DMC-FROM 0xC000, DMC-SIZE 1}]
       (bytes/put-word! a i v))
-    (->APU a (bytes/make-doubles 4))))
+    (->APU a (bytes/make-doubles 4) (bytes/make (* wave-size (count channel-ids))))))
 
 (defn press-reset!
   "What the Reset button does: every channel off, and the frame counter
@@ -494,7 +517,9 @@
     (let [phase (+ (bytes/word-at a PHASE) (bytes/word-at a SAMPLE-HZ))
           sample? (>= phase cpu-hz)]
       (bytes/put-word! a PHASE (if sample? (- phase cpu-hz) phase))
-      (when sample? (finish-sample! a signal))
+      (when sample?
+        (finish-sample! a signal)
+        (when (== 1 (bytes/word-at a RECORDING)) (keep-levels! a (.-waves apu))))
       (bytes/put-word! a DUE (cycles-until-due a))
       sample?)))
 
@@ -510,3 +535,72 @@
             (count-quiet! a quiet)
             (bytes/put-word! a QUIET 0))
           (eventful-cycle! apu)))))
+
+;; ---------------------------------------------------------------------------
+;; Looking and listening: for the Sound tab. None of this changes anything
+;; the game can notice.
+
+(defn mute!
+  "Leave these channels (a set of `channel-ids`) out of the mix, and only
+  these. They go on playing, unheard."
+  [apu ids]
+  (let [a (st apu)]
+    (catch-up! a)
+    (bytes/put-word! a MUTED (reduce bit-or 0 (map-indexed (fn [i id] (if (contains? ids id) (bit-shift-left 1 i) 0))
+                                                           channel-ids)))
+    (bytes/put-word! a CHANGED 1)))
+
+(defn record-waves!
+  "Start or stop keeping the channels' levels, for `wave`."
+  [apu on?]
+  (bytes/put-word! (st apu) RECORDING (if on? 1 0)))
+
+(defn wave
+  "The last `wave-size` levels of a channel, a vector, oldest first, one
+  for each sample of sound: 0-15, or 0-127 for the DMC."
+  [apu id]
+  (let [from (* wave-size (count (take-while #(not= id %) channel-ids)))
+        at (bytes/word-at (st apu) WAVE-AT)
+        waves (:waves apu)]
+    (mapv #(bytes/at waves (+ from (bit-and (+ at %) (dec wave-size)))) (range wave-size))))
+
+(defn- pulse-info [a base]
+  (let [period (bytes/word-at a (+ base ch/PERIOD))]
+    {:playing? (and (ch/sounding? a base) (not (ch/out-of-range? a base)))
+     :volume (ch/volume a base)
+     :fading? (zero? (bytes/word-at a (+ base ch/FIXED)))
+     :sliding? (and (== 1 (bytes/word-at a (+ base ch/SWEEP-ON))) (pos? (bytes/word-at a (+ base ch/SWEEP-SHIFT))))
+     :duty (bytes/word-at a (+ base ch/DUTY))
+     :hz (/ cpu-hz (* 16.0 (inc period)))}))
+
+(defn channels
+  "What each channel is doing, a map from its id. All have `:playing?` (is
+  a note going, in a range it can play). The pulses, triangle and noise:
+
+    :hz        how many waves a second; for the noise, random bits a second
+    :volume    0-15 (not the triangle: it's always the same)
+    :fading?   is that a fade, or fixed?
+    :duty      0-3, a pulse's shape
+    :sliding?  is a pulse's pitch being slid?
+    :short?    is the noise using its short pattern, which has a pitch?
+
+  The DMC: `:hz` (bits a second), `:level` (0-127), `:address` (of the
+  sample's first byte), `:size` and `:to-go` (bytes)."
+  [apu]
+  (let [a (st apu)
+        w #(bytes/word-at a %)]
+    {:pulse-1 (pulse-info a ch/PULSE-1)
+     :pulse-2 (pulse-info a ch/PULSE-2)
+     :triangle {:playing? (and (ch/sounding? a ch/TRIANGLE) (pos? (w (+ ch/TRIANGLE ch/LINEAR))))
+                :hz (/ cpu-hz (* 32.0 (inc (w (+ ch/TRIANGLE ch/PERIOD)))))}
+     :noise {:playing? (ch/sounding? a ch/NOISE)
+             :volume (ch/volume a ch/NOISE)
+             :fading? (zero? (w (+ ch/NOISE ch/FIXED)))
+             :short? (== 1 (w (+ ch/NOISE ch/SHORT)))
+             :hz (/ cpu-hz (double (w (+ ch/NOISE ch/PERIOD))))}
+     :dmc {:playing? (pos? (w DMC-TO-GO))
+           :hz (/ cpu-hz (double (w DMC-PERIOD)))
+           :level (w DMC-LEVEL)
+           :address (w DMC-FROM)
+           :size (w DMC-SIZE)
+           :to-go (w DMC-TO-GO)}}))

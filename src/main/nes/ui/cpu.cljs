@@ -374,7 +374,7 @@
          [:span {:style mono} "nes.ppu.core"] ", one dot at a time) and our sound chip ("
          [:span {:style mono} "nes.apu.core"] "), wired together in "
          [:span {:style mono} "nes.machine"] ". Cartridges with mappers 0 to 4 only, "
-         "and slower than jsnes: it's written to be read, not yet to be fast."]
+         "and slower than jsnes: it's written to be read, not yet to be fast. The Sound tab shows what its sound chip is playing."]
         "jsnes is a JavaScript emulator, with sound and many cartridge types. Switching starts the game again from power on.")]
      (when (= which :nes-cljs)
        [compare-panel @current/inspect-tick])]))

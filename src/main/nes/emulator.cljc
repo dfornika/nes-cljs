@@ -157,3 +157,19 @@
   (set-breakpoints! [emu bps]
     "Use `bps` (a seq of breakpoint maps, see nes.breakpoints) from now
     on. `frame!` stops at them; single steps don't."))
+
+(def sound-channel-ids
+  "The sound chip's five channels, by the names `Sound` uses."
+  [:pulse-1 :pulse-2 :triangle :noise :dmc])
+
+(defprotocol Sound
+  "Looking inside the sound chip. Nothing here changes what the game does."
+  (sound-channels [emu]
+    "What each channel is doing, a map from its id (see
+    nes.apu.core/channels), or nil if this emulator can't tell.")
+  (record-waves! [emu on?] "Start or stop recording the channels, for `sound-wave`.")
+  (sound-wave [emu channel]
+    "The last levels of a channel while recording, a vector, oldest first,
+    one for each sample of sound: 0-15, or 0-127 for :dmc.")
+  (mute-channels! [emu channels]
+    "Leave these channels (a set of ids) out of the sound, and only these."))

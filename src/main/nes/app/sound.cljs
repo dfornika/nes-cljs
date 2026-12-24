@@ -1,11 +1,14 @@
 (ns nes.app.sound
-  "The sound on/off switch and volume, remembered between visits.
+  "The sound on/off switch and volume, remembered between visits, and
+  which of the sound chip's channels are muted, which isn't.
 
   Browsers won't start audio until the user clicks or presses a key on the
   page. So if sound was on last time, we turn it back on at the first
   click or key press."
   (:require [nes.app.audio :as audio]
-            [nes.app.state :refer [db]]))
+            [nes.app.current :as current]
+            [nes.app.state :refer [db]]
+            [nes.emulator :as emu]))
 
 (def ^:private storage-key "nes-cljs.sound")
 
@@ -45,6 +48,29 @@
   (swap! db assoc-in [:sound :volume] v)
   (audio/set-volume! v)
   (save-prefs!))
+
+;; ---------------------------------------------------------------------------
+;; Muting channels
+
+(defn muted
+  "The channels left out, a set of ids (nes.emulator/sound-channel-ids)."
+  []
+  (get-in @db [:sound :muted] #{}))
+
+(defn- mute! [ids]
+  (swap! db assoc-in [:sound :muted] ids)
+  (some-> (current/emulator-instance) (emu/mute-channels! ids)))
+
+(defn toggle-mute! [id]
+  (mute! (if (contains? (muted) id) (disj (muted) id) (conj (muted) id))))
+
+(defn solo!
+  "Mute every channel but `id`; or if that's how it is, none."
+  [id]
+  (let [others (disj (set emu/sound-channel-ids) id)]
+    (mute! (if (= others (muted)) #{} others))))
+
+;; ---------------------------------------------------------------------------
 
 (defonce ^:private installed? (atom false))
 

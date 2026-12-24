@@ -21,6 +21,7 @@
             [nes.ui.palette :refer [palette-view]]
             [nes.ui.ppu :refer [ppu-view]]
             [nes.ui.schematic :refer [schematic-view]]
+            [nes.ui.sound :refer [sound-view]]
             [nes.ui.sprites :refer [sprites-view]]
             [nes.ui.memory :refer [memory-view]]
             [nes.app.state :refer [db dev-tools]]
@@ -339,6 +340,7 @@
    {:id :cartridge :label "Cartridge" :view rom-info}
    {:id :cpu :label "CPU" :view cpu-view}
    {:id :ppu :label "PPU" :view ppu-view}
+   {:id :sound :label "Sound" :view sound-view}
    {:id :code :label "Code" :view code-log-view}
    {:id :instructions :label "Instructions" :view instructions-view}
    {:id :memory :label "Memory" :view memory-view}

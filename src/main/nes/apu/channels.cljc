@@ -165,7 +165,9 @@
         (pos? fade) (bytes/put-word! a (+ base FADE) (dec fade))
         (== 1 (bytes/word-at a (+ base HALT))) (bytes/put-word! a (+ base FADE) 15)))))
 
-(defn- volume [a base]
+(defn volume
+  "The volume of a pulse or the noise now, 0-15: fixed, or fading."
+  [a base]
   (if (== 1 (bytes/word-at a (+ base FIXED)))
     (bytes/word-at a (+ base VOLUME))
     (bytes/word-at a (+ base FADE))))
@@ -183,7 +185,7 @@
       (max 0 (- period change (if (== base PULSE-1) 1 0)))
       (+ period change))))
 
-(defn- out-of-range?
+(defn out-of-range?
   "Is the pulse silenced by its pitch: too high, or on its way too low?
   (Even with the sweep turned off.)"
   [a base]
