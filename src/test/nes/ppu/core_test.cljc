@@ -157,3 +157,53 @@
     (core/cpu-write! ppu mem 0x2004 0x77)
     (is (= 8 (r/reg ppu r/OAM-ADDR)) "a write moves on to the next sprite...")
     (is (zero? (bytes/at (:oam ppu) 5)) "...and is lost")))
+
+;; ---------------------------------------------------------------------------
+;; Many dots at once
+
+(defn- everything
+  "All the state of a PPU, as data."
+  [ppu]
+  (merge (into {} (for [k [:core :regs :picture]] [k (bytes/words->vec (k ppu))]))
+         (into {} (for [k [:units :secondary :drawn :oam]] [k (bytes/->vec (k ppu))]))))
+
+(defn- watching
+  "Video memory that notes every address on the PPU's address lines, and
+  when, in the atom `seen`."
+  [mem ppu seen]
+  (reify
+    memory/AddressBus
+    (address! [_ addr] (swap! seen conj [(core/clock ppu) addr]))
+    memory/VideoMemory
+    (video-read [_ addr] (swap! seen conj [(core/clock ppu) addr]) (memory/video-read mem addr))
+    (video-write! [_ addr value] (memory/video-write! mem addr value))))
+
+(defspec many-dots-at-once-is-the-same-as-one-at-a-time 60
+  (prop/for-all [seed (tc/choose 1 1000000)
+                 options settings
+                 start (tc/tuple (tc/choose 0 261) (tc/choose 0 340))
+                 runs (tc/vector (tc/tuple (tc/one-of [(tc/choose 1 30) (tc/choose 1 2000)]) (tc/choose 0 255) (tc/choose 0 0x7FFF)) 1 12)]
+    (let [a (machine seed options), b (machine seed options)
+          ;; half the time, a cartridge that watches
+          seen-a (atom []), seen-b (atom [])
+          watch (fn [{:keys [ppu mem] :as m} seen] (if (odd? seed) (assoc m :mem (watching mem ppu seen)) m))
+          a (watch a seen-a), b (watch b seen-b)]
+      (doseq [{:keys [ppu]} [a b]]
+        ;; many sprites close together, so some lines have more than 8
+        (dotimes [i 40] (bytes/put! (:oam ppu) (* 4 i) (+ 60 (mod (* i seed) 24))))
+        (core/set-position! ppu (first start) (second start)))
+      (every? true?
+              (for [[n mask v] runs]
+                ;; between runs, the CPU changes something
+                (let [n (min n (core/quiet-dots (:ppu a)))]
+                  (dotimes [_ n] (core/tick! (:ppu a) (:mem a)))
+                  (core/run-dots! (:ppu b) (:mem b) n)
+                  (let [same? (and (= (everything (:ppu a)) (everything (:ppu b)))
+                                   (= @seen-a @seen-b))]
+                    (doseq [{:keys [ppu mem]} [a b]]
+                      ;; past the news, if that's where we are
+                      (when (zero? n) (core/tick! ppu mem))
+                      (when (< mask 128) (core/cpu-write! ppu mem 0x2001 (bit-or 8 (* 2 mask))))
+                      (when (> mask 230) (core/cpu-write! ppu mem 0x2001 0))
+                      (when (odd? v) (r/set-reg! ppu r/V v)))
+                    same?)))))))

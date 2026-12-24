@@ -248,7 +248,11 @@
   "For cartridges that can interrupt the CPU (the MMC3)."
   (irq-since [cart]
     "When the cartridge pulled the CPU's IRQ line down to ask for an
-    interrupt, by its clock (see `Clocked`), or -1 if it isn't."))
+    interrupt, by its clock (see `Clocked`), or -1 if it isn't.")
+  (quiet-dots [cart]
+    "How many dots the PPU can surely run before the cartridge could pull
+    the line down, if the CPU leaves both of them alone meanwhile. (So the
+    console can let the PPU run late: see nes.machine.)"))
 
 (defprotocol Clocked
   "For cartridges that need to measure time (the MMC3, to tell a real
@@ -366,6 +370,14 @@
   (chr [_] chr-mem)
   Irq
   (irq-since [_] irq)
+  (quiet-dots [_]
+    (if (or (not enabled?) (>= irq 0))
+      0xFFFFFF                                 ; not until the CPU writes here
+      ;; The interrupt comes with count number `counts`. The next count
+      ;; could be right away, but after each one A12 has to be low for 10
+      ;; dots by the clock: 9 real ones, across the dot odd frames skip.
+      (let [counts (if (or (zero? counter) reload?) (inc reload) counter)]
+        (* 9 (dec counts)))))
   Clocked
   (connect-clock! [_ f] (set! clock f))
   Mirroring
