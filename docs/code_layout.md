@@ -32,6 +32,8 @@ a matching change there:
 - `nes.inspect.debug-info`: names for a game (`install!`, `lens-fields`)
 - `nes.inspect.overlay`: a game's own overlays (`register!`)
 - `nes.emulator`: reading the loaded ROM (`rom-file`)
+- `nes.machine`: a console without the page (`create`, `frame!`,
+  `button!`...), for the toolkit's live tools
 - `nes.rom`: iNES headers and ROM hashes
 - `nes.repl`: the REPL's tools
 - `nes.cpu.zeropage`: our CPU behind zeropage's CPU interface
