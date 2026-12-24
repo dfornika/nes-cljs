@@ -54,7 +54,7 @@ committed to; pick whatever looks fun.
 - [x] **Mega Man 2 lenses** from Data Crystal's RAM map, checked against the game
 - [x] **Legend of Zelda lenses** – Link, inventory, screen/enemies, save files; ROM: weapon
   power, shops, world, cave and ending text (editable)
-- [x] **Super Mario Bros., Metroid and Castlevania lenses** (2026-12-24) – RAM only, from Data
+- [x] **Super Mario Bros., Super Mario Bros. 3, Metroid and Castlevania lenses** (2026-12-24) – RAM only, from Data
   Crystal's maps and public disassemblies. Not checked in the running games yet
 - [x] **ROM lenses** – `[:rom spec]` reads the cartridge by file offset; Mega Man 2's boss
   weaknesses, game rules and credits
