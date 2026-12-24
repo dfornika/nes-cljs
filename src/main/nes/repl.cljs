@@ -65,6 +65,7 @@
             [nes.inspect.lenses.megaman2]
             [nes.inspect.lenses.metroid]
             [nes.inspect.lenses.smb]
+            [nes.inspect.lenses.smb3]
             [nes.inspect.lenses.zelda]
             [nes.inspect.snapshot :as snapshot]
             [nes.app.state :refer [db]]
