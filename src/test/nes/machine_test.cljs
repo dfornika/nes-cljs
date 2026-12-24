@@ -414,3 +414,20 @@
       (swap! seen assoc (emu/cpu-peek (:emu (:ours p)) 0x01) (hash (vec @(:pic (:ours p))))))
     (is (= (set (range 8)) (set (keys @seen))) "it went through all eight steps")
     (is (= 8 (count (set (vals @seen)))) "and each looked different")))
+
+(deftest sound
+  (testing "a game's sound comes out, at the rate asked for"
+    (let [heard #js []
+          e (machine/create {:on-frame (fn [_])})]
+      (emu/set-audio-sink! e (fn [left _] (.push heard left)))
+      (emu/load-rom! e (sample/rom "hopper"))
+      (dotimes [_ 60] (emu/frame! e))
+      (is (< 47700 (.-length heard) 48100) "about a second of it")
+      (emu/button-down! e 1 :start)
+      (dotimes [_ 5] (emu/frame! e))
+      (emu/button-up! e 1 :start)
+      (emu/button-down! e 1 :a)
+      (set! (.-length heard) 0)
+      (dotimes [_ 60] (emu/frame! e))
+      (is (every? #(<= 0 % 1) heard))
+      (is (< 0.05 (- (apply max heard) (apply min heard))) "and it isn't silence"))))

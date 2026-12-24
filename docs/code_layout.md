@@ -9,7 +9,7 @@ for now, are `nes.machine` and the jsnes adapters.
 
 | Group | Namespaces | What's there |
 |---|---|---|
-| **The hardware** | `nes.cpu.*`, `nes.ppu.*`, `nes.machine`, `nes.cartridge`, `nes.rom`, `nes.io-registers`, `nes.memory-map`, `nes.gamepad`, `nes.breakpoints`, `nes.code-log`, plus `nes.bytes`, `nes.util`, `nes.sha1` | The NES itself: our 6502, our PPU, cartridges and mappers, the whole console (`nes.machine`), and facts about the hardware (what each I/O register is, what's where in memory, which gamepad button is which). Also the two things the emulators check as they run, both about the CPU's bus: breakpoints, and the code/data log. |
+| **The hardware** | `nes.cpu.*`, `nes.ppu.*`, `nes.apu.*`, `nes.machine`, `nes.cartridge`, `nes.rom`, `nes.io-registers`, `nes.memory-map`, `nes.gamepad`, `nes.breakpoints`, `nes.code-log`, plus `nes.bytes`, `nes.util`, `nes.sha1` | The NES itself: our 6502, our PPU, our sound chip (APU), cartridges and mappers, the whole console (`nes.machine`), and facts about the hardware (what each I/O register is, what's where in memory, which gamepad button is which). Also the two things the emulators check as they run, both about the CPU's bus: breakpoints, and the code/data log. |
 | **Emulators** | `nes.emulator`, `nes.emulator.*` | One interface for "an NES the app can run" (`nes.emulator`), and its two implementations: jsnes, and our own console (`nes.emulator.machine`). |
 | **Inspection** | `nes.inspect.*` | Tools for looking inside a running game, as data: the routines found in the code/data log, names from a names file (`debug-info`), lenses and the game-specific ones (`lenses.*`), overlays, snapshots, text tables, comparing with jsnes, and decoding tiles, sprites and nametables. |
 | *browser below* | | |

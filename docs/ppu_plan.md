@@ -269,7 +269,7 @@ together:
   `nes.emulator.jsnes-cljs-cpu`: port them.
 - **Mapper 0 (NROM):** 16 or 32 KB of program and 8 KB of tiles, with
   fixed mirroring. Every game we've made, and nestest, are mapper 0.
-- **Sound:** none at first. The APU is its own project. Until it exists,
+- **Sound:** (done since: `nes.apu.*`, 2026-12-24.) None at first. The APU is its own project. Until it exists,
   the app's default stays jsnes, and our console is a choice beside it,
   like the CPU choice is now.
 - **The `nes.emulator` protocols:** `Emulator`, `Inspect`, `Poke`,

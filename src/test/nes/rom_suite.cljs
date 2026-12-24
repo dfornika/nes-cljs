@@ -11,10 +11,10 @@
             [nes.emulator.machine :as machine]
             [nes.test-roms :as t]))
 
-(def ^:private no-apu
-  "We have no sound chip (APU) yet, so nothing at $4000-$4017 but the
-  controllers and sprite DMA answers."
-  "No sound chip yet: ")
+(def ^:private hijacking
+  "An NMI that arrives while the CPU is already on its way into a BRK or an
+  IRQ takes it over: P and the return address are pushed for one, and the
+  CPU goes to the other's handler. Ours finishes the first, then takes the NMI.")
 
 (def known-failures
   "Test ROMs that don't pass yet: the failure code they give, the line of
@@ -27,17 +27,11 @@
    "ppu_vbl_nmi/ppu_vbl_nmi.nes"
    {:code 1 :text "While running test 10 of 10"
     :why "All ten of the single-test ROMs in one: only 10-even_odd_timing fails, as above."}
-   "instr_misc/instr_misc.nes"
-   {:code 1 :text "While running test 4 of 4"
-    :why (str no-apu "04-dummy_reads_apu checks that the CPU's dummy reads of $4015 clear "
-              "the sound chip's frame interrupt flag. Tests 1-3 pass.")}
-   "instr_timing/instr_timing.nes"
-   {:code 1 :text "While running test 1 of 2"
-    :why (str no-apu "it times instructions with the sound chip's length counter.")}
+   "cpu_interrupts_v2/2-nmi_and_brk.nes" {:code 1 :why hijacking}
+   "cpu_interrupts_v2/3-nmi_and_irq.nes" {:code 1 :why hijacking}
    "cpu_interrupts_v2/cpu_interrupts.nes"
-   {:code 1 :text "While running test 1 of 5"
-    :why (str no-apu "its tests make the sound chip's frame interrupt (IRQ). "
-              "(jsnes fails it too, at the same test.)")}
+   {:code 1 :text "While running test 2 of 5"
+    :why (str "All five of the single-test ROMs in one, and it stops at the first failure. " hijacking)}
    "mmc3_test_2/6-MMC3_alt.nes"
    {:code 2
     :why (str "There are two revisions of the MMC3, which differ when the line counter "

@@ -118,7 +118,7 @@
       :nav [:tab :cpu]}
      {:id :apu :x 760 :y 425 :w 85 :h 50 :inner? true
       :title "APU" :sub "sound + I/O"
-      :about "Audio Processing Unit: two square-wave channels, a triangle, noise, and a sample player, controlled through registers at $4000-$4017. (No sound in NES.cljs yet.)"}
+      :about "Audio Processing Unit: two square-wave channels, a triangle, noise, and a sample player, controlled through registers at $4000-$4017."}
      {:id :tv :x 85 :y 605 :w 120 :h 40 :outside? true
       :title "TV" :about "The PPU sends a video signal out: 256×240 pixels, about 60 times a second."}
      {:id :pad :x 695 :y 605 :w 130 :h 40 :outside? true

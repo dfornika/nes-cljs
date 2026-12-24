@@ -260,7 +260,7 @@ played. So combine them.
       - [ ] Bit 4 of the program bank turning the RAM at $6000 off (jsnes leaves it out too)
       - [x] blargg's all-in-one test ROMs (MMC1) are in `test-roms/` (2026-11-27):
         `instr_test-v5/all_instrs` passes, and `ppu_vbl_nmi` fails only where its single
-        ROM does; three more wait for a sound chip. Not yet tried on a real MMC1 game
+        ROM does. Not yet tried on a real MMC1 game
     - [x] **Mapper 4 (MMC3)** (2026-12-13) – `nes.cartridge/Mmc3`: 8 KB program banks, 1 and
       2 KB tile banks, mirroring, and the line counter. It counts rises of the PPU's address
       line A12 (`nes.ppu.memory/AddressBus`, timed with `nes.ppu.core/clock`), and
@@ -271,6 +271,17 @@ played. So combine them.
       - [ ] Not yet tried on a real MMC3 game; jsnes's MMC3 interrupts come on other lines
         (it counts at the end of each line), so "Check against jsnes" will flag status bars
       - [ ] $A001 (turning the RAM at $6000 off, or read-only) is ignored, as in jsnes
+  - [x] **Sound: the APU** (2026-12-24) – `nes.apu.core` and `nes.apu.channels`, `.cljc`, a
+    CPU cycle at a time: two pulses, triangle, noise, the sample channel (its DMA holds the
+    CPU, and takes turns with sprite DMA, in `nes.machine/dma-cycle!`), the frame counter and
+    both interrupts. All 30 of the sound chip's test ROMs in `test-roms/` pass
+    - [ ] **An NMI that takes over a BRK or an IRQ** (`cpu_interrupts_v2`'s tests 2 and 3):
+      the CPU should pick which handler to go to late in the sequence, not at its start
+    - [ ] **A Sound tab** – each channel's note, volume and waveform as the game plays, with
+      a switch to mute it (`nes.apu.core/levels` has what each is putting out)
+    - [ ] The TV's own filters (the NES cuts below 90 and 440 Hz and above 14 kHz; the page
+      only cuts below about 40)
+    - [ ] The bus monitor for our console (step 4's follow-ups) would light up the schematic's APU
   - [ ] **Background and Sprites tabs from `nes.ppu.render`** – instead of each decoding
     memory itself (the plan's step 2 suggested it; not done yet)
 - [x] **Speed: our console at full speed** (2026-12-13) – 24.5 → about 103 frames a second
@@ -278,7 +289,7 @@ played. So combine them.
   a profile: the records' fields read directly (`(.-core ppu)`, `(.-ppu m)`), not by keyword;
   NMI checked when vertical blank starts or ends, not every dot; no `let` in expression
   position on the per-dot and per-instruction paths (ClojureScript wraps those in a function);
-  numeric `==`. jsnes alone is still about 2.5× faster. Next, if needed: `tick!` and
+  numeric `==`. The sound chip (2026-12-24) took it from about 105 to 95. jsnes alone is still about 2.5× faster. Next, if needed: `tick!` and
   `background-dot!` themselves (now most of the time), the CPU's closures
 - [ ] **An enhanced mode** – after our own PPU: options for any ROM (no sprite limit,
   overclocking without changing what's on screen, other master palettes), then a "meta-NES
@@ -521,8 +532,8 @@ a JVM emulator could reuse it one day.
 - [x] **Split `nes.app.console`** (2026-11-25, #26) into the jobs it was doing
 - [ ] **Views: what to show, separately from how** – so another front end (HumbleUI?) can
   reuse the rows of the disassembly, the stack, the lens values, the schematic's layout
-- [ ] A JVM emulator also needs sound. Our own PPU (`nes.ppu.*`, `.cljc`) and mappers 0-4
-  (`nes.cartridge`, `.cljc`) exist now; `nes.machine` is still `.cljs`
+- [ ] A JVM emulator needs `nes.machine`, which is still `.cljs`. Our own PPU (`nes.ppu.*`),
+  sound chip (`nes.apu.*`) and mappers 0-4 (`nes.cartridge`) are all `.cljc`
 
 ## Housekeeping
 

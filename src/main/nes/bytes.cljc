@@ -1,5 +1,5 @@
 (ns nes.bytes
-  "Arrays of bytes, and of 32-bit numbers, that work the same in the
+  "Arrays of bytes, of 32-bit numbers, and of floating-point ones, that work the same in the
   browser and on the JVM.
 
   Emulators live on these: RAM, ROM and sprite memory are arrays of bytes,
@@ -112,3 +112,28 @@
   [array]
   #?(:clj (mapv #(bit-and % 0xFFFFFFFF) array)
      :cljs (vec (array-seq array))))
+
+;; ---------------------------------------------------------------------------
+;; Floating-point numbers: sound
+
+(defn make-doubles
+  "A new array of `n` 64-bit floating-point numbers, all zero."
+  [n]
+  #?(:clj (double-array n)
+     :cljs (js/Float64Array. n)))
+
+#?(:clj
+   (defmacro double-at
+     "The floating-point number at index `i` of `array`."
+     [array i]
+     (if (:ns &env)
+       `(cljs.core/aget ~array ~i)
+       `(aget ~(vary-meta array assoc :tag 'doubles) (int ~i)))))
+
+#?(:clj
+   (defmacro put-double!
+     "Store the floating-point number `value` at index `i` of `array`."
+     [array i value]
+     (if (:ns &env)
+       `(cljs.core/aset ~array ~i ~value)
+       `(aset ~(vary-meta array assoc :tag 'doubles) (int ~i) (double ~value)))))

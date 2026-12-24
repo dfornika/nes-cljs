@@ -243,14 +243,19 @@
   (tick bus)
   (interrupt! s bus 0xFFFA))
 
-(defn irq!
-  "Take an IRQ, unless interrupts are disabled (I set): like NMI, through
-  $FFFE. Returns the cycles taken (0 or 7)."
+(defn take-irq!
+  "Take an IRQ, whatever the I flag says now (SEI sets it too late to stop
+  an IRQ that was already waiting): like NMI, through $FFFE. Returns 7
+  (cycles)."
   [s #?(:cljs ^not-native bus :clj bus)]
-  (if (flag? s I)
-    0
-    (do (flag! s B false)
-        (interrupt! s bus 0xFFFE))))
+  (flag! s B false)
+  (interrupt! s bus 0xFFFE))
+
+(defn irq!
+  "Take an IRQ, unless interrupts are disabled (I set). Returns the cycles
+  taken (0 or 7)."
+  [s #?(:cljs ^not-native bus :clj bus)]
+  (if (flag? s I) 0 (take-irq! s bus)))
 
 (defn jump-to-reset-vector!
   "What RESET does to the CPU, as jsnes models it: go to the address at

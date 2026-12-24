@@ -7,7 +7,7 @@
   ('blargg') wrote them against a real NES, so they're the referee when our
   console and jsnes disagree.
 
-  They report in one of two ways:
+  They report in one of three ways:
 
   - The 2010 ones (ppu_vbl_nmi, ppu_open_bus, oam_read, oam_stress) write
     their status to $6000: $80 while running, $81 to ask for the Reset
@@ -15,10 +15,11 @@
     check that failed. $6001-$6003 hold $DE $B0 $61 once that's valid, and
     text (what you'd see on screen) goes from $6004, ending with a zero.
   - The 2005 ones keep the result in zero page, at $F8 (or $F0, for the
-    earliest, blargg_ppu_tests_2005.09.15b): 1 for passed, 2 or more the
+    earliest, blargg_ppu_tests_2005.09.15b and blargg_apu_2005.07.30): 1 for passed, 2 or more the
     number of the check that failed (the readme says what each means).
     When done, they turn NMI off, print it, and wait forever on a JMP to
     itself. (Some wait on a JMP to itself for an NMI while running, too.)
+  - dmc_dma_during_read4's only say so on the screen: Passed or Failed.
 
   `run` runs one, on any emulator (nes.emulator), and returns
   {:result :passed / :failed / :timeout, :code, :text, :frames}."
@@ -55,10 +56,23 @@
          (= 0x4C (peek-byte e pc))
          (= pc (bit-or (peek-byte e (inc pc)) (bit-shift-left (peek-byte e (+ pc 2)) 8))))))
 
+(defn- screen-text
+  "The text on the screen (the first nametable: these ROMs' tiles are
+  numbered as ASCII)."
+  [e]
+  (apply str (for [a (range 0x2000 0x23C0) :let [b (emu/ppu-peek e a)]]
+               (if (< 0x20 b 0x7F) (char b) " "))))
+
+(defn- result-on-screen
+  "\"Passed\" or \"Failed\" if the screen says so, looking twice a second."
+  [e frame]
+  (when (zero? (mod frame 30))
+    (re-find #"Passed|Failed" (screen-text e))))
+
 (defn result-address
   "Where a 2005 test ROM in `folder` keeps its result."
   [folder]
-  (if (= folder "blargg_ppu_tests_2005.09.15b") 0xF0 0xF8))
+  (if (#{"blargg_ppu_tests_2005.09.15b" "blargg_apu_2005.07.30"} folder) 0xF0 0xF8))
 
 (defn run
   "Run the test ROM in `bytes` on emulator `e` (made, not yet loaded) for up
@@ -76,19 +90,24 @@
          {:result (if (zero? status) :passed :failed) :code status :text (str/trim (text-at-6000 e)) :frames frame}
 
          ;; it asks for Reset: wait a moment (as a person would), then press it
-         (and new-style? (= status 0x81))
+         ;; once (it goes on asking after that, until it has started up again)
+         (and new-style? (= status 0x81) (not= reset-at :pressed) (< frame max-frames))
          (if (and reset-at (>= frame reset-at))
-           (do (emu/press-reset! e) (recur (inc frame) nil))
+           (do (emu/press-reset! e) (recur (inc frame) :pressed))
            (recur (inc frame) (or reset-at (+ frame 10))))
 
          (and (not new-style?) (waiting-forever? e))
          (let [code (peek-byte e result-at)]
            {:result (if (= 1 code) :passed :failed) :code code :frames frame})
 
+         (and (not new-style?) (result-on-screen e frame))
+         {:result (if (= "Passed" (result-on-screen e frame)) :passed :failed) :code 0
+          :text (str/replace (str/trim (screen-text e)) #"\s+" " ") :frames frame}
+
          (>= frame max-frames)
          {:result :timeout :code status :text (when new-style? (str/trim (text-at-6000 e))) :frames frame}
 
-         :else (recur (inc frame) reset-at))))))
+         :else (recur (inc frame) (when (= status 0x81) reset-at)))))))
 
 (def roms
   "The test ROMs, by folder."
