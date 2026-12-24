@@ -371,33 +371,34 @@
 (defn create
   "A console with the cartridge in `file` (the bytes of an iNES file),
   switched on. Throws if the cartridge's mapper isn't supported. It makes
-  `sample-rate` samples of sound a second (see `set-sink!`).
+  `sample-rate` samples of sound a second (default 48,000; see `set-sink!`).
 
   It starts as jsnes does, so the two keep in step: the PPU at the start of
   line 241 (but not starting vertical blank until it has been round once),
   and the CPU at the RESET address, 7 cycles in."
-  [file sample-rate]
-  (let [s #js {:bus 0 :cycles power-on-cycles :stolen 0 :irqs 0 :sink nil
-               :dmaPage 0 :dmaLeft 0 :dmaByte 0 :dmaFull false :dmaHalt false :dmcWait 0
-               :frames 0 :frameDone false
-               :nmiLevel false :raised false :raisedAt 0 :dotsLeft 0
-               :nmiPending false :nmiNow false
-               :dataBus 0 :strobe 0 :held1 0 :held2 0 :shift1 0 :shift2 0
-               :scrollX 0 :scrollY 0
-               :irqCart false
-               :bpFlags nil :bps [] :hit nil :instrPc 0 :skipExec -1}
-        m (map->Machine {:cpu (cpu/create) :ppu (ppu/create)
-                         ;; fetching the RESET address takes the last 2 of those cycles
-                         :apu (apu/create sample-rate (- power-on-cycles 2))
-                         :ram (bytes/make 0x800)
-                         :cart (cart/load file) :s s})
-        m (assoc m :bus (bus-for m s))]
-    (when (satisfies? cart/Clocked (:cart m))
-      (let [ppu (:ppu m)] (cart/connect-clock! (:cart m) #(ppu/clock ppu))))
-    (set! (.-irqCart s) (satisfies? cart/Irq (:cart m)))
-    (ppu/set-position! (:ppu m) 241 0)
-    (cpu/jump-to-reset-vector! (:cpu m) (:bus m))
-    m))
+  ([file] (create file 48000))
+  ([file sample-rate]
+   (let [s #js {:bus 0 :cycles power-on-cycles :stolen 0 :irqs 0 :sink nil
+                :dmaPage 0 :dmaLeft 0 :dmaByte 0 :dmaFull false :dmaHalt false :dmcWait 0
+                :frames 0 :frameDone false
+                :nmiLevel false :raised false :raisedAt 0 :dotsLeft 0
+                :nmiPending false :nmiNow false
+                :dataBus 0 :strobe 0 :held1 0 :held2 0 :shift1 0 :shift2 0
+                :scrollX 0 :scrollY 0
+                :irqCart false
+                :bpFlags nil :bps [] :hit nil :instrPc 0 :skipExec -1}
+         m (map->Machine {:cpu (cpu/create) :ppu (ppu/create)
+                          ;; fetching the RESET address takes the last 2 of those cycles
+                          :apu (apu/create sample-rate (- power-on-cycles 2))
+                          :ram (bytes/make 0x800)
+                          :cart (cart/load file) :s s})
+         m (assoc m :bus (bus-for m s))]
+     (when (satisfies? cart/Clocked (:cart m))
+       (let [ppu (:ppu m)] (cart/connect-clock! (:cart m) #(ppu/clock ppu))))
+     (set! (.-irqCart s) (satisfies? cart/Irq (:cart m)))
+     (ppu/set-position! (:ppu m) 241 0)
+     (cpu/jump-to-reset-vector! (:cpu m) (:bus m))
+     m)))
 
 (defn set-sink!
   "Send the console's sound to `f`, called with each sample as (f left

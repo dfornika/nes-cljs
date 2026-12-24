@@ -13,6 +13,7 @@
             [nes.emulator :as emu]
             [nes.emulator.jsnes :as jsnes]
             [nes.emulator.machine :as machine]
+            [nes.machine :as console]
             [zeropage.asm :as asm]))
 
 (defn- pair
@@ -431,3 +432,11 @@
       (dotimes [_ 60] (emu/frame! e))
       (is (every? #(<= 0 % 1) heard))
       (is (< 0.05 (- (apply max heard) (apply min heard))) "and it isn't silence"))))
+
+(deftest a-console-by-itself
+  (testing "with just a cartridge, as the toolkit's live tools make one"
+    (let [m (console/create (sample/rom "hello"))
+          samples (atom 0)]
+      (console/set-sink! m (fn [_ _] (swap! samples inc)))
+      (dotimes [_ 10] (is (nil? (console/frame! m))))
+      (is (< 7800 @samples 8100) "48,000 samples a second"))))
