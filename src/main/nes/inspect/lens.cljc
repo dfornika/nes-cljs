@@ -31,6 +31,7 @@
                             pixel. :s8.8 can be negative
     [:bcd addr n]           n bytes of binary-coded decimal, two digits
                             per byte, most significant byte first
+    [:bcd-le addr n]        the same, least significant byte first
     [:digits addr n]        n bytes holding one decimal digit each, most
                             significant first (very common on the NES)
     [:bool addr]            true if the byte isn't 0
@@ -110,6 +111,9 @@
                                     (* 10 (bit-shift-right b 4))
                                     (bit-and b 0xF)))
                      0 (bytes addr n)))
+      :bcd-le (let [[n] args
+                    digits (fn [b] (+ (* 10 (bit-shift-right b 4)) (bit-and b 0xF)))]
+                (reduce (fn [acc b] (+ (* acc 100) (digits b))) 0 (rseq (bytes addr n))))
       :digits (let [[n] args]
                 (reduce (fn [acc d] (+ (* acc 10) d)) 0 (bytes addr n)))
       :enum (let [[names] args
@@ -178,6 +182,10 @@
                  ds (digits-of (number value) (* 2 n))]
              (vec (for [i (range n)]
                     (w (+ addr i) (+ (* 16 (nth ds (* 2 i))) (nth ds (inc (* 2 i))))))))
+      :bcd-le (let [[n] args
+                    ds (digits-of (number value) (* 2 n))]
+                (vec (for [i (range n) :let [at (* 2 (- n 1 i))]]
+                       (w (+ addr i) (+ (* 16 (nth ds at)) (nth ds (inc at)))))))
       :digits (let [[n] args]
                 (vec (map-indexed #(w (+ addr %1) %2) (digits-of (number value) n))))
       :array (let [[n elem] args
@@ -212,7 +220,7 @@
   ([spec] (editable? spec []))
   ([[type addr & args] path]
    (case type
-     (:u8 :s8 :u16 :u8.8 :s8.8 :u16.8 :bool :enum :bcd :digits :text) (empty? path)
+     (:u8 :s8 :u16 :u8.8 :s8.8 :u16.8 :bool :enum :bcd :bcd-le :digits :text) (empty? path)
      :bits (= 1 (count path))
      :array (and (seq path) (editable? (elem-spec (second args) 0) (rest path)))
      :struct (and (seq path)
@@ -324,7 +332,7 @@
 (defn- hex-addresses
   "Rewrite the address in field specs like [:u8 63] as [:u8 0x003F]."
   [src]
-  (str/replace src #"(\[:[a-z0-9]+ )(\d+)"
+  (str/replace src #"(\[:[a-z0-9.-]+ )(\d+)"
                (fn [[_ before n]]
                  (str before "0x" (util/hex-digits (util/parse-int n) 4)))))
 

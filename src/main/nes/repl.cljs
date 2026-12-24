@@ -60,8 +60,11 @@
             [nes.inspect.lens :as lens]
             [nes.inspect.overlay :as overlay]
             ;; game-specific lenses register themselves when loaded
+            [nes.inspect.lenses.castlevania]
             [nes.inspect.lenses.croom]
             [nes.inspect.lenses.megaman2]
+            [nes.inspect.lenses.metroid]
+            [nes.inspect.lenses.smb]
             [nes.inspect.lenses.zelda]
             [nes.inspect.snapshot :as snapshot]
             [nes.app.state :refer [db]]
