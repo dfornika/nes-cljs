@@ -294,6 +294,11 @@ played. So combine them.
   position on the per-dot and per-instruction paths (ClojureScript wraps those in a function);
   numeric `==`. The sound chip (2026-12-24) took it from about 105 to 95. jsnes alone is still about 2.5× faster. Next, if needed: `tick!` and
   `background-dot!` themselves (now most of the time), the CPU's closures
+- [x] **Speed: the PPU runs late** (2026-12-24) – the console lets the PPU fall behind and
+  catch up a tile or a line at a time, just before anything could notice (`nes.machine`,
+  `nes.ppu.core/run-dots!`). About 10 → 5 ms a frame, with every frame's state unchanged
+  - [ ] What's left, from a profile: the CPU and its bus about half, the PPU's tiles a quarter;
+    `find-sprites!` makes a lot of garbage for what it does
 - [ ] **An enhanced mode** – after our own PPU: options for any ROM (no sprite limit,
   overclocking without changing what's on screen, other master palettes), then a "meta-NES
   mapper" (per-tile palettes, a multiplier, more sprites, extra sound), and perhaps one day a

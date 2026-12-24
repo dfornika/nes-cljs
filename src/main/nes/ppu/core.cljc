@@ -146,7 +146,7 @@
   [ppu]
   (pos? (bit-and (r/reg ppu r/MASK) 0x18)))
 
-(defn- drawing-now?
+(defn drawing-now?
   "Is the PPU drawing, or getting ready to, right now? Then v is busy, and
   some registers behave differently."
   [ppu]
@@ -223,8 +223,8 @@
   "Fetch sprite unit `k`'s row of pixels for the next line. A unit with no
   sprite still fetches (tile $FF), as the hardware does; some cartridges
   count those fetches."
-  [ppu mem line k]
-  (let [secondary (:secondary ppu), units (:units ppu)
+  [^PPU ppu mem line k]
+  (let [secondary (.-secondary ppu), units (.-units ppu)
         used? (< k (c ppu UNITS))
         h (sprite-height ppu)
         y (if used? (bytes/at secondary (* 4 k)) 0)
@@ -279,14 +279,40 @@
           (recur (inc k))))
       -1)))
 
+(defn- background-palette
+  "The palette (0-3) of the background pixel at `bit` of the shift registers."
+  [at-lo at-hi bit]
+  (bit-or (bit-and (bit-shift-right at-lo bit) 1)
+          (bit-shift-left (bit-and (bit-shift-right at-hi bit) 1) 1)))
+
+(defn- mix
+  "Which of the 32 palette entries a pixel shows, where a background pixel of
+  color `bg` (0-3, see-through if 0) and palette `bg-palette` meets sprite
+  pixel `found` (from `sprite-at`, -1 for none), at `x`. Sets sprite 0 hit
+  if this is where it happens."
+  [core regs units x bg bg-palette found]
+  (if (neg? found)
+    (if (pos? bg) (bit-or (bit-shift-left bg-palette 2) bg) 0)
+    (let [unit (bit-shift-right found 3)
+          attr (bytes/at units (+ 1 (* 4 unit)))]
+      (when (and (pos? bg) (zero? unit) (== 1 (bytes/word-at core UNITS-0)) (< x 255))
+        (bytes/put-word! regs r/STATUS (bit-or (bytes/word-at regs r/STATUS) r/SPRITE-0-HIT)))
+      (if (or (zero? bg) (not (bit-test attr 5)))
+        (bit-or 0x10 (bit-shift-left (bit-and attr 3) 2) (bit-and found 3))
+        (bit-or (bit-shift-left bg-palette 2) bg)))))
+
+(defn- backdrop-index
+  "Which palette entry shows while drawing is off: the backdrop, or the
+  one v points to."
+  [regs]
+  (let [v (bit-and (bytes/word-at regs r/V) 0x3FFF)]
+    (if (>= v 0x3F00) (bit-and v 0x1F) 0)))
+
 (defn- color-index
-  "Which of the 32 palette entries pixel `x` shows, given PPUMASK `mask`.
-  Sets sprite 0 hit if this is where it happens."
+  "Which of the 32 palette entries pixel `x` shows, given PPUMASK `mask`."
   [^PPU ppu core regs mask x]
   (if-not (pos? (bit-and mask 0x18))
-    ;; drawing off: the backdrop, or the palette entry v points to
-    (let [v (bit-and (bytes/word-at regs r/V) 0x3FFF)]
-      (if (>= v 0x3F00) (bit-and v 0x1F) 0))
+    (backdrop-index regs)
     (let [bit (- 15 (bytes/word-at regs r/X))
           bg (if (and (bit-test mask 3) (or (bit-test mask 1) (>= x 8)))
                (bit-or (bit-and (bit-shift-right (bytes/word-at core BG-LO) bit) 1)
@@ -296,26 +322,17 @@
           found (if (and (bit-test mask 4) (or (bit-test mask 2) (>= x 8)))
                   (sprite-at core units x)
                   -1)]
-      (if (neg? found)
-        (if (pos? bg)
-          (bit-or (bit-shift-left (bit-or (bit-and (bit-shift-right (bytes/word-at core AT-LO) bit) 1)
-                                          (bit-shift-left (bit-and (bit-shift-right (bytes/word-at core AT-HI) bit) 1) 1))
-                                  2)
-                  bg)
-          0)
-        (let [unit (bit-shift-right found 3)
-              color (bit-and found 3)
-              attr (bytes/at units (+ 1 (* 4 unit)))]
-          (when (and (pos? bg) (zero? unit) (== 1 (bytes/word-at core UNITS-0)) (< x 255))
-            (bytes/put-word! regs r/STATUS (bit-or (bytes/word-at regs r/STATUS) r/SPRITE-0-HIT)))
-          (cond
-            (or (zero? bg) (not (bit-test attr 5)))
-            (bit-or 0x10 (bit-shift-left (bit-and attr 3) 2) color)
-            :else
-            (bit-or (bit-shift-left (bit-or (bit-and (bit-shift-right (bytes/word-at core AT-LO) bit) 1)
-                                            (bit-shift-left (bit-and (bit-shift-right (bytes/word-at core AT-HI) bit) 1) 1))
-                                    2)
-                    bg)))))))
+      (mix core regs units x bg
+           (background-palette (bytes/word-at core AT-LO) (bytes/word-at core AT-HI) bit)
+           found))))
+
+(defn- shown
+  "What goes in the picture for palette entry `index`: its color, and the
+  three color emphasis bits of PPUMASK above it."
+  [^PPU ppu mask index]
+  (bit-or (bit-shift-left (bit-shift-right mask 5) 6)
+          (bit-and (bytes/at (.-palette ppu) (r/palette-index index))
+                   (if (bit-test mask 0) 0x30 0x3F))))
 
 (defn- pixel!
   "Pick the color of pixel `x` on `line`."
@@ -323,9 +340,7 @@
   (let [mask (bytes/word-at regs r/MASK)
         index (color-index ppu core regs mask x)]
     (bytes/put-word! (.-picture ppu) (+ (* line width) x)
-                     (bit-or (bit-shift-left (bit-shift-right mask 5) 6)
-                             (bit-and (bytes/at (.-palette ppu) (r/palette-index index))
-                                      (if (bit-test mask 0) 0x30 0x3F))))))
+                     (shown ppu mask index))))
 
 ;; ---------------------------------------------------------------------------
 ;; Ticking
@@ -376,6 +391,176 @@
       (< line pre-render) (do (bytes/put-word! core DOT 0) (bytes/put-word! core LINE (inc line)))
       :else (do (bytes/put-word! core DOT 0) (bytes/put-word! core LINE 0) (bytes/put-word! core FRAME (inc (bytes/word-at core FRAME)))))
     event))
+
+;; ---------------------------------------------------------------------------
+;; Many dots at once
+;;
+;; `tick!` says what happens on every dot. But the CPU can only see a little
+;; of it: what's in the registers when it looks, and the NMI. So a console
+;; can let the PPU fall behind, and have it catch up when that matters (see
+;; nes.machine). Then nothing changes in the middle of a run of dots, and
+;; there are shortcuts: a tile's 8 dots together, the end of a line, the
+;; idle lines. `run-dots!` takes them, and leaves everything exactly as as
+;; many `tick!`s would (nes.ppu.core-test checks).
+
+(defn- fetch-tile!
+  "Fetch the tile v points to, and move v on: the four fetches of the 8 dots
+  from `dot`. DOT is set for each, as a cartridge watching the address
+  lines may ask what time it is (see `clock`)."
+  [core regs mem dot]
+  (let [v (bytes/word-at regs r/V)
+        _ (bytes/put-word! core DOT (+ dot 1))
+        nt (memory/video-read mem (bit-or 0x2000 (bit-and v 0x0FFF)))
+        _ (bytes/put-word! core DOT (+ dot 3))
+        attr (memory/video-read mem (bit-or 0x23C0 (bit-and v 0x0C00)
+                                            (bit-and (bit-shift-right v 4) 0x38)
+                                            (bit-and (bit-shift-right v 2) 0x07)))
+        shift (bit-or (bit-and (bit-shift-right v 4) 4) (bit-and v 2))
+        row (+ (if (bit-test (bytes/word-at regs r/CTRL) 4) 0x1000 0) (* 16 nt) (r/fine-y v))]
+    (bytes/put-word! core NT nt)
+    (bytes/put-word! core AT (bit-and (bit-shift-right attr shift) 3))
+    (bytes/put-word! core DOT (+ dot 4))
+    (bytes/put-word! core LO (memory/video-read mem row))
+    (bytes/put-word! core DOT (+ dot 7))
+    (bytes/put-word! core HI (memory/video-read mem (+ row 8)))
+    (bytes/put-word! regs r/V (r/increment-x v))))
+
+(defn- overflow-by!
+  "Set the overflow flag if its dot is one of `from` to `to`."
+  [core regs from to]
+  (when (<= from (bytes/word-at core OVERFLOW-DOT) to)
+    (bytes/put-word! regs r/STATUS (bit-or (bytes/word-at regs r/STATUS) r/OVERFLOW))))
+
+(defn- eight-dots!
+  "Dots `dot` to `dot` + 7 of a line of the picture, while drawing: 8
+  pixels out, and the next tile fetched. `dot` is 1, 9, 17 ... 249."
+  [^PPU ppu core regs mem line dot]
+  (when (== dot 1) (bytes/put! (.-drawn ppu) line 1))
+  (overflow-by! core regs dot (+ dot 7))
+  (when (== dot 65) (find-sprites! ppu line))
+  (when (> dot 1)
+    (shift! core)
+    (reload! core))
+  (let [mask (bytes/word-at regs r/MASK)
+        units (.-units ppu), picture (.-picture ppu)
+        bg-lo (bytes/word-at core BG-LO), bg-hi (bytes/word-at core BG-HI)
+        at-lo (bytes/word-at core AT-LO), at-hi (bytes/word-at core AT-HI)
+        left (dec dot)
+        first-bit (- 15 (bytes/word-at regs r/X))
+        background? (and (bit-test mask 3) (or (bit-test mask 1) (>= left 8)))
+        sprites? (and (bit-test mask 4) (or (bit-test mask 2) (>= left 8)) (pos? (bytes/word-at core UNITS)))
+        out (+ (* line width) left)]
+    ;; The shift registers would move along a bit each dot. Reading a bit
+    ;; further along each time is the same.
+    (loop [i 0]
+      (when (< i 8)
+        (let [bit (- first-bit i)
+              x (+ left i)
+              bg (if background?
+                   (bit-or (bit-and (bit-shift-right bg-lo bit) 1)
+                           (bit-shift-left (bit-and (bit-shift-right bg-hi bit) 1) 1))
+                   0)
+              found (if sprites? (sprite-at core units x) -1)]
+          (bytes/put-word! picture (+ out i)
+                           (shown ppu mask (mix core regs units x bg (background-palette at-lo at-hi bit) found))))
+        (recur (inc i))))
+    (bytes/put-word! core BG-LO (bit-and (bit-shift-left bg-lo 7) 0xFFFF))
+    (bytes/put-word! core BG-HI (bit-and (bit-shift-left bg-hi 7) 0xFFFF))
+    (bytes/put-word! core AT-LO (bit-and (bit-shift-left at-lo 7) 0xFFFF))
+    (bytes/put-word! core AT-HI (bit-and (bit-shift-left at-hi 7) 0xFFFF)))
+  (fetch-tile! core regs mem dot)
+  (when (== dot 249) (bytes/put-word! regs r/V (r/increment-y (bytes/word-at regs r/V))))
+  (bytes/put-word! core DOT (+ dot 8)))
+
+(def ^:const line-end "The first dot after a line's pixels." 257)
+
+(defn- finish-line!
+  "Dots 257-340 of a line of the picture, while drawing: the sprites and the
+  first two tiles for the next line. If the cartridge is watching (`watched?`),
+  it's shown the fetches for sprite units with no sprite too."
+  [^PPU ppu core regs mem line watched?]
+  (overflow-by! core regs line-end 340)
+  (bytes/put-word! regs r/V (r/copy-x (bytes/word-at regs r/V) (bytes/word-at regs r/T)))
+  (bytes/put-word! regs r/OAM-ADDR 0)
+  (bytes/put-word! core UNITS (bytes/word-at core FOUND))
+  (bytes/put-word! core UNITS-0 (bytes/word-at core FOUND-0))
+  (dotimes [k (if watched? 8 (bytes/word-at core UNITS))]
+    (bytes/put-word! core DOT (+ 261 (* 8 k)))
+    (fetch-sprite! ppu mem line k))
+  ;; 16 shifts, so what was in the shift registers is gone
+  (dotimes [i 2]
+    (fetch-tile! core regs mem (+ 321 (* 8 i)))
+    (dotimes [_ 8] (shift! core))
+    (reload! core))
+  (bytes/put-word! core DOT 0)
+  (bytes/put-word! core LINE (inc line)))
+
+(defn- blank-dots!
+  "`n` dots from `dot` (1-256) of a line of the picture, while drawing is off."
+  [^PPU ppu core regs line dot n]
+  (when (== dot 1) (bytes/put! (.-drawn ppu) line 0))
+  (let [color (shown ppu (bytes/word-at regs r/MASK) (backdrop-index regs))
+        picture (.-picture ppu)
+        from (+ (* line width) (dec dot))]
+    (dotimes [i n] (bytes/put-word! picture (+ from i) color)))
+  (bytes/put-word! core DOT (+ dot n)))
+
+(defn quiet-dots
+  "How many dots the PPU can surely run before one that `tick!` has news
+  about: the start or end of vertical blank."
+  [ppu]
+  (let [at (+ (* (c ppu LINE) dots-per-line) (c ppu DOT))
+        starts (* vblank-line dots-per-line)
+        ends (* pre-render dots-per-line)]
+    (cond
+      (<= at starts) (- starts at)
+      (<= at ends) (- ends at)
+      ;; one fewer than it might be, for the dot that odd frames skip
+      :else (+ (- (* lines-per-frame dots-per-line) at 1) starts))))
+
+(defn run-dots!
+  "Run the PPU for `n` dots, no more than `quiet-dots`. The same as `n`
+  `tick!`s, but faster."
+  [^PPU ppu mem n]
+  (let [core (.-core ppu)
+        regs (.-regs ppu)
+        drawing (pos? (bit-and (bytes/word-at regs r/MASK) 0x18))
+        watched? (satisfies? memory/AddressBus mem)]
+    (loop [n n]
+      (when (pos? n)
+        (let [line (bytes/word-at core LINE)
+              dot (bytes/word-at core DOT)]
+          (cond
+            (and (< line 240) (zero? dot))                 ; nothing happens on dot 0
+            (do (bytes/put-word! core DOT 1)
+                (recur (dec n)))
+
+            (and drawing (< line 240) (<= dot 249) (>= n 8) (== 1 (bit-and dot 7)))
+            (do (eight-dots! ppu core regs mem line dot)
+                (recur (- n 8)))
+
+            (and drawing (== dot line-end) (< line 240) (>= n (- dots-per-line line-end)))
+            (do (finish-line! ppu core regs mem line watched?)
+                (recur (- n (- dots-per-line line-end))))
+
+            (and (not drawing) (< line 240) (< dot line-end))
+            (let [k (min n (- line-end dot))]
+              (blank-dots! ppu core regs line dot k)
+              (recur (- n k)))
+
+            ;; the rest of a line with drawing off, line 240, and vertical
+            ;; blank: only the time passes. (But their first dots are special:
+            ;; line 240's gets ready for vertical blank.)
+            (and (pos? dot) (or (and (< line 240) (not drawing)) (<= 240 line 260)))
+            (let [k (min n (- dots-per-line dot))]
+              (if (== k (- dots-per-line dot))
+                (do (bytes/put-word! core DOT 0) (bytes/put-word! core LINE (inc line)))
+                (bytes/put-word! core DOT (+ dot k)))
+              (recur (- n k)))
+
+            :else
+            (do (tick! ppu mem)
+                (recur (dec n)))))))))
 
 (defn run-to!
   "Tick until the PPU is at `line`, `dot` (the next dot to do). Returns the

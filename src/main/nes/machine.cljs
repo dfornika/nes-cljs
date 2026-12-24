@@ -25,6 +25,25 @@
   chip its cycle. Cycles in an instruction that don't use the bus are made
   up at its end. (jsnes does the same.)
 
+  ## The PPU runs late
+
+  That's what it looks like from the CPU, and what has to come out right.
+  But most of the time the CPU isn't looking, so the PPU isn't really run
+  every cycle: the console counts the dots it owes (`owed`), and it runs
+  them together, which is much faster (nes.ppu.core/run-dots!), just before
+  anything that could tell the difference (`catch-up!`):
+
+  - the CPU reading or writing one of its registers, or sprite DMA;
+  - a write to the cartridge, which may switch the tiles the PPU sees;
+  - the start and end of vertical blank, which the CPU may hear about by NMI,
+    so they have to happen in the right cycle (`quiet` counts the dots
+    until then);
+  - the end of `step!` or `frame!`, as anyone might look after that.
+
+  A cartridge can interrupt too, by counting the PPU's lines (the MMC3). It
+  says how long it surely won't (nes.cartridge/quiet-dots), and `quiet`
+  is no more than that.
+
   ## DMA
 
   Two things can take the bus from the CPU: sprite DMA ($4014), and the
@@ -132,23 +151,51 @@
           (set! (.-raised s) false))))
     (set! (.-nmiLevel s) level)))
 
-(defn- dots!
-  "Run the PPU for `n` dots."
-  [^Machine m ^js s n]
-  (let [ppu (.-ppu m), cart (.-cart m)]
-    (dotimes [i n]
-      ;; The NMI request (vertical blank, and NMI on) can only change as
-      ;; vertical blank starts or ends, so it's checked then. (Register
-      ;; writes that change it are checked in `read!` and `write!`.)
-      (when-let [event (ppu/tick! ppu cart)]
-        (if (keyword-identical? event :vblank)
-          (do (set! (.-frameDone s) true)
-              (set! (.-frames s) (inc (.-frames s))))
-          ;; the pre-render line: where the next picture will start, for the views
-          (let [{:keys [x y]} (r/scroll-position (r/reg ppu r/T) (r/reg ppu r/X))]
-            (set! (.-scrollX s) x)
-            (set! (.-scrollY s) y)))
-        (nmi-check! m s (- n i 1))))))
+(defn- reckon-quiet!
+  "Work out how long the PPU can be left alone."
+  [^Machine m ^js s]
+  (let [ppu (.-ppu m)
+        dots (ppu/quiet-dots ppu)]
+    (set! (.-quiet s)
+          ;; a cartridge has nothing to count while the PPU isn't fetching
+          (if (and ^boolean (.-irqCart s) (ppu/drawing-now? ppu))
+            (min dots (cart/quiet-dots (.-cart m)))
+            dots))))
+
+(defn- catch-up!
+  "Have the PPU run the dots it owes (see 'The PPU runs late' in the
+  namespace docstring)."
+  [^Machine m ^js s]
+  (let [owed (.-owed s)]
+    (when (pos? owed)
+      (let [ppu (.-ppu m), cart (.-cart m)
+            quietly (min owed (.-quiet s))
+            n (- owed quietly)]
+        (set! (.-owed s) 0)
+        (when (pos? quietly)
+          (ppu/run-dots! ppu cart quietly)
+          (set! (.-quiet s) (- (.-quiet s) quietly)))
+        (when (pos? n)
+          (dotimes [i n]
+            ;; The NMI request (vertical blank, and NMI on) can only change as
+            ;; vertical blank starts or ends, so it's checked then. (Register
+            ;; writes that change it are checked in `read!` and `write!`.)
+            (when-let [event (ppu/tick! ppu cart)]
+              (if (keyword-identical? event :vblank)
+                (do (set! (.-frameDone s) true)
+                    (set! (.-frames s) (inc (.-frames s))))
+                ;; the pre-render line: where the next picture will start, for the views
+                (let [{:keys [x y]} (r/scroll-position (r/reg ppu r/T) (r/reg ppu r/X))]
+                  (set! (.-scrollX s) x)
+                  (set! (.-scrollY s) y)))
+              (nmi-check! m s (- n i 1))))
+          (reckon-quiet! m s))))))
+
+(defn- touched!
+  "The CPU has just used one of the PPU's registers, or written to the
+  cartridge: a cartridge that interrupts may do it sooner now."
+  [m ^js s]
+  (when ^boolean (.-irqCart s) (reckon-quiet! m s)))
 
 (defn- cycle!
   "The rest of a CPU cycle, after its access: 3 dots of the PPU, and a
@@ -156,7 +203,9 @@
   asking for an interrupt as each of the last few cycles ended, the latest
   in bit 0."
   [^Machine m ^js s]
-  (dots! m s 3)
+  (let [owed (+ (.-owed s) 3)]
+    (set! (.-owed s) owed)
+    (when (> owed (.-quiet s)) (catch-up! m s)))
   (let [apu (.-apu m)]
     (set! (.-irqs s) (bit-or (bit-and (bit-shift-left (.-irqs s) 1) 7)
                              (if ^boolean (apu/irq? apu) 1 0)))
@@ -229,7 +278,11 @@
   (let [cart (.-cart m)]
     (cond
       (< addr 0x2000) (bytes/at (.-ram m) (bit-and addr 0x7FF))
-      (< addr 0x4000) (let [v (ppu/cpu-read! (.-ppu m) cart addr)] (nmi-check! m s nil) v)
+      (< addr 0x4000) (let [_ (catch-up! m s)
+                            v (ppu/cpu-read! (.-ppu m) cart addr)]
+                        (nmi-check! m s nil)
+                        (touched! m s)
+                        v)
       (== addr 0x4016) (read-pad! s 1)
       (== addr 0x4017) (read-pad! s 2)
       ;; bit 5 isn't connected to anything: it's what was on the bus
@@ -310,7 +363,9 @@
         (watch! s from v false))
 
       (and (not read-turn?) (.-dmaFull s))
-      (let [ppu (.-ppu m), to (r/reg ppu r/OAM-ADDR)]
+      (let [ppu (.-ppu m)
+            _ (catch-up! m s)
+            to (r/reg ppu r/OAM-ADDR)]
         (bytes/put! (:oam ppu) to (.-dmaByte s))
         (r/set-reg! ppu r/OAM-ADDR (bit-and (inc to) 0xFF))
         (set! (.-dmaFull s) false)
@@ -337,12 +392,17 @@
   (set! (.-dataBus s) v)
   (cond
     (< addr 0x2000) (bytes/put! (.-ram m) (bit-and addr 0x7FF) v)
-    (< addr 0x4000) (do (ppu/cpu-write! (.-ppu m) (.-cart m) addr v) (nmi-check! m s nil))
+    (< addr 0x4000) (do (catch-up! m s)
+                        (ppu/cpu-write! (.-ppu m) (.-cart m) addr v)
+                        (nmi-check! m s nil)
+                        (touched! m s))
     (== addr 0x4014) (dma! s v)
     (== addr 0x4016) (strobe! s v)
     (< addr 0x4018) (apu/write! (.-apu m) addr v)
     (< addr 0x4020) nil
-    :else (cart/cpu-write! (.-cart m) addr v))
+    :else (do (catch-up! m s)
+              (cart/cpu-write! (.-cart m) addr v)
+              (touched! m s)))
   (cycle! m s)
   (watch! s addr v true))
 
@@ -386,6 +446,9 @@
                 :dataBus 0 :strobe 0 :held1 0 :held2 0 :shift1 0 :shift2 0
                 :scrollX 0 :scrollY 0
                 :irqCart false
+                ;; dots the PPU has yet to run, and how many it can run
+                ;; before the CPU might hear of it
+                :owed 0 :quiet 0
                 :bpFlags nil :bps [] :hit nil :instrPc 0 :skipExec -1}
          m (map->Machine {:cpu (cpu/create) :ppu (ppu/create)
                           ;; fetching the RESET address takes the last 2 of those cycles
@@ -398,6 +461,7 @@
      (set! (.-irqCart s) (satisfies? cart/Irq (:cart m)))
      (ppu/set-position! (:ppu m) 241 0)
      (cpu/jump-to-reset-vector! (:cpu m) (:bus m))
+     (catch-up! m s)
      m)))
 
 (defn set-sink!
@@ -410,9 +474,10 @@
 (defn press-reset!
   "Press the reset button: the CPU goes to the address at $FFFC, the PPU's
   settings are cleared, and the sound chip's channels are turned off."
-  [{:keys [cpu bus ppu apu ^js s]}]
+  [{:keys [cpu bus ppu apu ^js s] :as m}]
   (apu/press-reset! apu)
   (cpu/press-reset! cpu bus)
+  (catch-up! m s)
   (set! (.-cycles s) (+ (.-cycles s) 7))
   (doseq [reg [r/CTRL r/MASK r/W]] (r/set-reg! ppu reg 0))
   (doseq [k ["nmiPending" "nmiNow" "raised"]] (aset s k false))
@@ -464,6 +529,16 @@
   (and (== 0x10 (bit-and (peek-cpu m pc) 0x1F))
        (== 3 (- (.-bus s) (.-stolen s)))))
 
+(defn- irq-allowed?
+  "Does the I flag let an IRQ in after the instruction at `pc`, which ran
+  with P = `p-before`?"
+  [^Machine m pc p-before]
+  (let [op (peek-cpu m pc)]
+    (zero? (bit-and (if (or (== op 0x40) (== op 0x00))       ; RTI, BRK
+                      (reg (.-cpu m) :p)
+                      p-before)
+                    i-flag))))
+
 (defn- irq-due?
   "Is the cartridge or the sound chip asking for an IRQ, and will the CPU
   take it after the instruction at `pc`, which ran with P = `p-before`? The
@@ -474,12 +549,12 @@
                 (or (pos? (bit-and (.-irqs s) 4)) (not (short-branch? m s pc))))
            (and (.-irqCart s)
                 (let [at (cart/irq-since (.-cart m))]
-                  (and (>= at 0) (>= (- (ppu/clock (.-ppu m)) at) irq-delay)))))
-       (let [op (peek-cpu m pc)]
-         (zero? (bit-and (if (or (== op 0x40) (== op 0x00))       ; RTI, BRK
-                           (reg (.-cpu m) :p)
-                           p-before)
-                         i-flag)))))
+                  (and (>= at 0)
+                       ;; (asked first, as the PPU has to catch up for the next)
+                       (irq-allowed? m pc p-before)
+                       (do (catch-up! m s) true)
+                       (>= (- (ppu/clock (.-ppu m)) at) irq-delay)))))
+       (irq-allowed? m pc p-before)))
 
 (defn- irq! [{:keys [cpu bus]} ^js s]
   (set! (.-bus s) 0)
@@ -489,8 +564,10 @@
   (cpu/take-irq! cpu bus)
   (set! (.-cycles s) (+ (.-cycles s) (.-bus s))))
 
-(defn step!
-  "Run one instruction (and take an NMI after it, if one is due). Returns
+(defn- run-step!
+  "`step!`, but the PPU may be left behind.
+
+  Run one instruction (and take an NMI after it, if one is due). Returns
   true if the PPU finished a picture meanwhile, :break if a breakpoint went
   off (see `take-hit!`), otherwise false. With `breakpoints?` false,
   breakpoints are ignored.
@@ -499,63 +576,75 @@
   for sprite DMA (the step ends early if a picture is finished meanwhile),
   and an NMI that's due straight away. (The sound chip's DMA happens inside
   an instruction: see `hold!`.)"
+  [^Machine m breakpoints?]
+  (let [cpu (.-cpu m), bus (.-bus m), ^js s (.-s m)]
+  ;; held for DMA
+  (loop []
+    (when (and (pos? (.-dmaLeft s)) (not (.-frameDone s)))
+      (dma-cycle! m s -1)
+      (set! (.-cycles s) (inc (.-cycles s)))
+      (recur)))
+  (cond
+    (.-frameDone s) (result s)
+
+    (.-nmiNow s)
+    (do (set! (.-nmiNow s) false)
+        (set! (.-nmiPending s) false)
+        (set! (.-raised s) false)
+        (nmi! m s)
+        (result s))
+
+    :else
+    (let [pc (reg cpu :pc)]
+      (if (and breakpoints? (exec-break? s pc))
+        :break
+        (do
+          (set! (.-instrPc s) pc)
+        ;; an NMI that rose too late in the last instruction: after this one
+          (when (.-raised s)
+            (set! (.-nmiPending s) true)
+            (set! (.-raised s) false))
+          (set! (.-bus s) 0)
+          (set! (.-stolen s) 0)
+          (set! (.-dotsLeft s) 0)
+          (let [p-before (reg cpu :p)
+                c (cpu/step! cpu bus)]
+            (when-not c
+              (catch-up! m s)
+              (throw (ex-info (str "The CPU has stopped: the instruction at $" (.toString pc 16)
+                                   " jams a real 6502. Reset or load a ROM to start again.")
+                              {:pc pc})))
+          ;; cycles that didn't use the bus
+            (let [all (+ c (.-stolen s))]
+              (while (< (.-bus s) all)
+                (set! (.-bus s) (inc (.-bus s)))
+                (cycle! m s)))
+            (set! (.-cycles s) (+ (.-cycles s) (.-bus s)))
+          ;; an NMI that rose in this instruction, early enough: next
+            (when ^boolean (.-raised s)
+              (when (>= (+ (* 3 (- (.-bus s) (.-raisedAt s))) (.-dotsLeft s)) 5)
+                (set! (.-nmiNow s) true)
+                (set! (.-raised s) false)))
+            (cond
+              (.-nmiPending s)
+              (do (set! (.-nmiPending s) false)
+                  (nmi! m s))
+              (irq-due? m s pc p-before)
+              (irq! m s)))
+          (when-not breakpoints? (set! (.-hit s) nil))
+          (result s)))))))
+
+(defn step!
+  "Run one instruction (and take an NMI after it, if one is due). Returns
+  true if the PPU finished a picture meanwhile, :break if a breakpoint went
+  off (see `take-hit!`), otherwise false. With `breakpoints?` false,
+  breakpoints are ignored. (A step can also be the CPU being held for sprite
+  DMA, or an NMI: see `run-step!`.)"
   ([m] (step! m true))
   ([^Machine m breakpoints?]
-   (let [cpu (.-cpu m), bus (.-bus m), ^js s (.-s m)]
-   ;; held for DMA
-   (loop []
-     (when (and (pos? (.-dmaLeft s)) (not (.-frameDone s)))
-       (dma-cycle! m s -1)
-       (set! (.-cycles s) (inc (.-cycles s)))
-       (recur)))
-   (cond
-     (.-frameDone s) (result s)
-
-     (.-nmiNow s)
-     (do (set! (.-nmiNow s) false)
-         (set! (.-nmiPending s) false)
-         (set! (.-raised s) false)
-         (nmi! m s)
-         (result s))
-
-     :else
-     (let [pc (reg cpu :pc)]
-       (if (and breakpoints? (exec-break? s pc))
-         :break
-         (do
-           (set! (.-instrPc s) pc)
-         ;; an NMI that rose too late in the last instruction: after this one
-           (when (.-raised s)
-             (set! (.-nmiPending s) true)
-             (set! (.-raised s) false))
-           (set! (.-bus s) 0)
-           (set! (.-stolen s) 0)
-           (set! (.-dotsLeft s) 0)
-           (let [p-before (reg cpu :p)
-                 c (cpu/step! cpu bus)]
-             (when-not c
-               (throw (ex-info (str "The CPU has stopped: the instruction at $" (.toString pc 16)
-                                    " jams a real 6502. Reset or load a ROM to start again.")
-                               {:pc pc})))
-           ;; cycles that didn't use the bus
-             (let [all (+ c (.-stolen s))]
-               (while (< (.-bus s) all)
-                 (set! (.-bus s) (inc (.-bus s)))
-                 (cycle! m s)))
-             (set! (.-cycles s) (+ (.-cycles s) (.-bus s)))
-           ;; an NMI that rose in this instruction, early enough: next
-             (when ^boolean (.-raised s)
-               (when (>= (+ (* 3 (- (.-bus s) (.-raisedAt s))) (.-dotsLeft s)) 5)
-                 (set! (.-nmiNow s) true)
-                 (set! (.-raised s) false)))
-             (cond
-               (.-nmiPending s)
-               (do (set! (.-nmiPending s) false)
-                   (nmi! m s))
-               (irq-due? m s pc p-before)
-               (irq! m s)))
-           (when-not breakpoints? (set! (.-hit s) nil))
-           (result s))))))))
+   (let [r (run-step! m breakpoints?)]
+     (catch-up! m (.-s m))
+     r)))
 
 (defn take-hit!
   "The breakpoint hit that stopped the last `step!`, and forget it."
@@ -565,13 +654,13 @@
 (defn frame!
   "Run until the PPU finishes a picture. Returns nil, or a breakpoint hit
   if one stopped it first."
-  [m]
+  [^Machine m]
   (loop []
-    (let [r (step! m)]
-      (cond
-        (true? r) nil
-        (keyword-identical? r :break) (take-hit! m)
-        :else (recur)))))
+    (let [r (run-step! m true)]
+      (if (false? r)
+        (recur)
+        (do (catch-up! m (.-s m))
+            (when (keyword-identical? r :break) (take-hit! m)))))))
 
 (defn picture!
   "The current picture, in colors (0x00BBGGRR), into `out` (a Uint32Array
