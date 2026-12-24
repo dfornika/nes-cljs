@@ -277,8 +277,9 @@ played. So combine them.
     both interrupts. All 30 of the sound chip's test ROMs in `test-roms/` pass
     - [ ] **An NMI that takes over a BRK or an IRQ** (`cpu_interrupts_v2`'s tests 2 and 3):
       the CPU should pick which handler to go to late in the sequence, not at its start
-    - [ ] **A Sound tab** – each channel's note, volume and waveform as the game plays, with
-      a switch to mute it (`nes.apu.core/levels` has what each is putting out)
+    - [x] **A Sound tab** – each channel's note, volume and waveform as the game plays, with
+      switches to mute it or hear it alone (`nes.ui.sound`)
+      - [ ] The last few seconds as a scrolling piano roll; the same for jsnes's sound chip
     - [ ] The TV's own filters (the NES cuts below 90 and 440 Hz and above 14 kHz; the page
       only cuts below about 40)
     - [ ] The bus monitor for our console (step 4's follow-ups) would light up the schematic's APU

@@ -224,6 +224,14 @@ try {
     await page.evaluate(() => { window.heard = {samples: 0, peak: 0}; });
     const heard = await until(() => page.evaluate(() => window.heard.samples > 24000 && window.heard.peak > 0.02 && window.heard));
     check(true, `and its sound chip can be heard (loudest sample ${heard.peak.toFixed(2)})`);
+
+    // the Sound tab shows what each channel is playing, and mutes them
+    await page.click('button:text-is("Sound")');
+    const card = id => page.locator(`[data-channel="${id}"]`);
+    const note = await until(async () => { const t = await card('triangle').innerText(); const m = t.match(/^[A-G]#?\d$/m); return m && m[0]; });
+    check(true, `the Sound tab names the note the triangle is playing (${note})`);
+    await card('triangle').locator('button:text-is("Mute")').click();
+    await card('triangle').locator('button:text-is("Unmute")').click();
     await page.click('text=/Sound on/');
     // Check it against jsnes for a while: no differences
     await page.click('button:text-is("CPU")');
@@ -408,7 +416,7 @@ try {
   });
 
   // Every tab renders without errors.
-  for (const tab of ['Schematic', 'Cartridge', 'CPU', 'PPU', 'Code', 'Instructions', 'Memory', 'Lens',
+  for (const tab of ['Schematic', 'Cartridge', 'CPU', 'PPU', 'Sound', 'Code', 'Instructions', 'Memory', 'Lens',
                      'Tiles (CHR)', 'Sprites (OAM)', 'Background', 'Palettes']) {
     await step(`${tab} tab`, async () => {
       const before = errors.length;

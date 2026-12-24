@@ -427,6 +427,12 @@
   (cpu-stats [_]
     (let [^js st (.-cpuStats state)] {:cljs (.-cljs st) :jsnes (.-jsnes st)}))
 
+  emu/Sound
+  (sound-channels [_] nil)                   ; only our own console
+  (record-waves! [_ _] nil)
+  (sound-wave [_ _] nil)
+  (mute-channels! [_ _] nil)
+
   emu/Debug
   (set-breakpoints! [_ bps]
     (let [bps (vec bps)
