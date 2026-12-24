@@ -1,9 +1,8 @@
 (ns nes.machine
   "A whole NES, in ClojureScript: our 6502 (nes.cpu.core), our PPU
-  (nes.ppu.core), 2 KB of RAM, two controllers and a cartridge
-  (nes.cartridge), wired together the way the console's circuit board
-  wires them. No sound yet: the sound chip's registers are there to be
-  written, and do nothing.
+  (nes.ppu.core), our sound chip (nes.apu.core), 2 KB of RAM, two
+  controllers and a cartridge (nes.cartridge), wired together the way the
+  console's circuit board wires them.
 
   ## The bus
 
@@ -14,17 +13,25 @@
     $4014        sprite DMA: write a page number, and the 256 bytes there
                  are copied into the PPU's sprite memory, a byte every 2
                  cycles (513 or 514 cycles, with the CPU paused)
-    $4016 $4017  the controllers
-    $4000-$4017  the sound chip (not yet)
+    $4016 $4017  the controllers (writing $4017 is the sound chip)
+    $4000-$4017  the rest: the sound chip
     $4020-$FFFF  the cartridge
 
   ## Keeping time
 
   The PPU runs 3 dots for every CPU cycle. Each time the CPU uses the bus
   (nes.cpu.core makes every read and write a real 6502 makes, dummy ones
-  included), the PPU runs its 3 dots first, then the access happens. Cycles
-  in an instruction that don't use the bus are made up at its end. (jsnes
-  does the same.)
+  included), the access happens, then the PPU runs its 3 dots and the sound
+  chip its cycle. Cycles in an instruction that don't use the bus are made
+  up at its end. (jsnes does the same.)
+
+  ## DMA
+
+  Two things can take the bus from the CPU: sprite DMA ($4014), and the
+  sound chip fetching a byte of a sample, which takes 3 or 4 cycles. The
+  CPU can only be held on a read, so a fetch waits for the next one; and
+  a held CPU repeats that read every cycle, which a register with side
+  effects notices. See `dma-cycle!`.
 
   ## NMI
 
@@ -36,15 +43,19 @@
 
   ## IRQ
 
-  Some cartridges (the MMC3) can interrupt the CPU too, by holding its IRQ
-  line down. The CPU looks at the line near the end of each instruction,
-  and takes the interrupt after it unless the I flag is set. CLI and PLP
-  clear I too late for that look, so an IRQ that's waiting comes one
-  instruction later; RTI restores I in time.
+  Some cartridges (the MMC3) and the sound chip can interrupt the CPU too,
+  by holding its IRQ line down. The CPU looks at the line near the end of
+  each instruction (as its second-to-last cycle ends),
+  and takes the interrupt after it unless the I flag is set. CLI, SEI and
+  PLP change I too late for that look, so an IRQ that's waiting comes one
+  instruction after a CLI, and still comes after an SEI; RTI restores I in
+  time. (A taken branch that stays in its page looks a cycle earlier than
+  other instructions do.)
 
   A machine is a map of its parts, plus `:s`, a JS object of the numbers
   that change every cycle."
-  (:require [nes.breakpoints :as bp]
+  (:require [nes.apu.core :as apu]
+            [nes.breakpoints :as bp]
             [nes.bytes :as bytes]
             [nes.cartridge :as cart]
             [nes.cpu.core :as cpu]
@@ -56,7 +67,7 @@
 ;; A record, so its parts are quick to get at: the functions that run
 ;; every cycle read its fields directly, (.-ppu m), rather than through a
 ;; keyword lookup, which costs more than it looks (measured, 2026-12-13).
-(defrecord Machine [cpu ppu ram cart s bus])
+(defrecord Machine [cpu ppu apu ram cart s bus])
 
 (def rgb
   "What each of the 64 color numbers looks like, as [red green blue], 0
@@ -140,9 +151,19 @@
         (nmi-check! m s (- n i 1))))))
 
 (defn- cycle!
-  "The rest of a CPU cycle, after its access: 3 dots of the PPU."
-  [m ^js s]
-  (dots! m s 3))
+  "The rest of a CPU cycle, after its access: 3 dots of the PPU, and a
+  cycle of the sound chip. `irqs` remembers whether the sound chip was
+  asking for an interrupt as each of the last few cycles ended, the latest
+  in bit 0."
+  [^Machine m ^js s]
+  (dots! m s 3)
+  (let [apu (.-apu m)]
+    (set! (.-irqs s) (bit-or (bit-and (bit-shift-left (.-irqs s) 1) 7)
+                             (if ^boolean (apu/irq? apu) 1 0)))
+    ;; What this does, the CPU can first see in its next cycle
+    (when ^boolean (apu/tick! apu)
+      (when-some [sink (.-sink s)]
+        (let [v (apu/sample apu)] (sink v v))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Controllers
@@ -202,17 +223,28 @@
     (< addr 0x4020) nil
     :else (cart/cpu-read cart addr)))
 
+(defn- access!
+  "What reading CPU address `addr` gives, and does."
+  [^Machine m ^js s addr]
+  (let [cart (.-cart m)]
+    (cond
+      (< addr 0x2000) (bytes/at (.-ram m) (bit-and addr 0x7FF))
+      (< addr 0x4000) (let [v (ppu/cpu-read! (.-ppu m) cart addr)] (nmi-check! m s nil) v)
+      (== addr 0x4016) (read-pad! s 1)
+      (== addr 0x4017) (read-pad! s 2)
+      ;; bit 5 isn't connected to anything: it's what was on the bus
+      (== addr 0x4015) (bit-or (apu/read-status! (.-apu m)) (bit-and (.-dataBus s) 0x20))
+      (< addr 0x4020) (.-dataBus s)
+      :else (or (cart/cpu-read cart addr) (.-dataBus s)))))
+
+(declare hold!)
+
 (defn- read! [^Machine m ^js s addr]
+  (when ^boolean (apu/dma-wanted? (.-apu m)) (hold! m s addr))
   (set! (.-bus s) (inc (.-bus s)))
-  (let [ram (.-ram m), ppu (.-ppu m), cart (.-cart m)
-        v (cond
-            (< addr 0x2000) (bytes/at ram (bit-and addr 0x7FF))
-            (< addr 0x4000) (let [v (ppu/cpu-read! ppu cart addr)] (nmi-check! m s nil) v)
-            (== addr 0x4016) (read-pad! s 1)
-            (== addr 0x4017) (read-pad! s 2)
-            (< addr 0x4020) (.-dataBus s)                     ; sound: not yet
-            :else (or (cart/cpu-read cart addr) (.-dataBus s)))]
-    (set! (.-dataBus s) v)
+  (let [v (access! m s addr)]
+    ;; $4015 is inside the CPU's chip: reading it doesn't touch the bus outside
+    (when-not (== addr 0x4015) (set! (.-dataBus s) v))
     (cycle! m s)
     (watch! s addr v false)
     v))
@@ -221,41 +253,84 @@
   "Start copying page `page` ($xx00-$xxFF) into the PPU's sprite memory.
   The copy itself happens in `dma-cycle!`, one CPU cycle at a time, while
   the CPU is held: 513 cycles (514 if it started on an even cycle)."
-  [_ ^js s page]
+  [^js s page]
   (set! (.-dmaPage s) page)
-  ;; the cycles so far, not counting this write's
-  (set! (.-halt s) (if (even? (+ (.-cycles s) (dec (.-bus s)))) 514 513)))
+  (set! (.-dmaLeft s) 256)
+  (set! (.-dmaHalt s) true)
+  (set! (.-dmaFull s) false))
+
+(defn- held-read!
+  "The CPU is held while trying to read `addr`: it tries again every cycle,
+  side effects and all. (A controller only notices the first of a run of
+  reads.)"
+  [m ^js s addr]
+  (when (and (>= addr 0)
+             (not (and (or (== addr 0x4016) (== addr 0x4017)) (pos? (.-dmcWait s)))))
+    (access! m s addr)))
 
 (defn- dma-cycle!
-  "One cycle of sprite DMA. The chip that does it (inside the CPU) first
-  waits a cycle, or two to line up with the even cycles; then it takes
-  turns: a read of the next byte of the page, through the bus like any
-  read, then a write of that byte to the PPU's sprite memory. 256 of each.
+  "One CPU cycle of DMA, with the CPU held. `addr` is the address it was
+  about to read, or -1 if that can't matter.
 
-  Reading through the bus matters for a page in $2000-$3FFF: then each
-  read is a read of a PPU register, side effects and all ($2007 moves on,
-  $2002 clears vertical blank). Real games copy from RAM, where that
-  makes no difference.
+  The chip that does DMA (inside the CPU) takes turns: it reads on odd
+  cycles and writes on even ones. Each kind of DMA first spends a cycle
+  stopping the CPU, and waits another if it isn't the right turn.
 
-  (The write goes to OAMDATA ($2004) on a real NES. Here it goes straight
-  into sprite memory where OAMADDR points, and OAMADDR goes up by 1, as a
-  $2004 write outside drawing does.)"
-  [{:keys [ppu] :as m} ^js s]
-  (let [left (.-halt s)]
-    (set! (.-halt s) (dec left))
-    (set! (.-cycles s) (inc (.-cycles s)))
-    (if (or (> left 512) (even? left))
-      ;; waiting, or a read (left = 512, 510 ... 2)
-      (if (> left 512)
-        (do (set! (.-bus s) (inc (.-bus s)))
-            (cycle! m s))
-        (set! (.-dmaByte s) (read! m s (+ (* 256 (.-dmaPage s)) (- 256 (quot left 2))))))
-      ;; a write (left = 511, 509 ... 1)
-      (let [addr (r/reg ppu r/OAM-ADDR)]
-        (set! (.-bus s) (inc (.-bus s)))
-        (bytes/put! (:oam ppu) addr (.-dmaByte s))
-        (r/set-reg! ppu r/OAM-ADDR (bit-and (inc addr) 0xFF))
-        (cycle! m s)))))
+  - Sprite DMA: a read of the next byte of the page, then a write of that
+    byte to the PPU's sprite memory. 256 of each. Reading goes through the
+    bus, which matters for a page in $2000-$3FFF: then each read is a read
+    of a PPU register, side effects and all ($2007 moves on, $2002 clears
+    vertical blank). (The write goes to OAMDATA ($2004) on a real NES. Here
+    it goes straight into sprite memory where OAMADDR points, and OAMADDR
+    goes up by 1, as a $2004 write outside drawing does.)
+  - The sound chip's: one more cycle of waiting, then it reads a byte of
+    its sample. If both want to read, this one goes first, and sprite DMA
+    loses a turn."
+  [^Machine m ^js s addr]
+  (let [apu (.-apu m)
+        read-turn? (not (apu/on-even-cycle? apu))
+        dmc? (apu/dma-wanted? apu)]
+    (set! (.-bus s) (inc (.-bus s)))
+    (cond
+      (and read-turn? dmc? (>= (.-dmcWait s) 2))
+      (let [v (or (cart/cpu-read (.-cart m) (apu/dma-address apu)) (.-dataBus s))]
+        (set! (.-dataBus s) v)
+        (set! (.-dmcWait s) -1)
+        (apu/dma-done! apu v))
+
+      (.-dmaHalt s)
+      (set! (.-dmaHalt s) false)
+
+      (and read-turn? (pos? (.-dmaLeft s)))
+      (let [from (+ (* 256 (.-dmaPage s)) (- 256 (.-dmaLeft s)))
+            v (access! m s from)]
+        (set! (.-dataBus s) v)
+        (set! (.-dmaByte s) v)
+        (set! (.-dmaFull s) true)
+        (watch! s from v false))
+
+      (and (not read-turn?) (.-dmaFull s))
+      (let [ppu (.-ppu m), to (r/reg ppu r/OAM-ADDR)]
+        (bytes/put! (:oam ppu) to (.-dmaByte s))
+        (r/set-reg! ppu r/OAM-ADDR (bit-and (inc to) 0xFF))
+        (set! (.-dmaFull s) false)
+        (set! (.-dmaLeft s) (dec (.-dmaLeft s))))
+
+      :else (held-read! m s addr))
+    (when dmc? (set! (.-dmcWait s) (inc (.-dmcWait s))))
+    (cycle! m s)))
+
+(defn- hold!
+  "The sound chip wants a byte, and the CPU is about to read `addr`: hold
+  the CPU until it has it."
+  [^Machine m ^js s addr]
+  (let [from (.-bus s)]
+    (loop []
+      (when ^boolean (apu/dma-wanted? (.-apu m))
+        (dma-cycle! m s addr)
+        (recur)))
+    (set! (.-dmcWait s) 0)
+    (set! (.-stolen s) (+ (.-stolen s) (- (.-bus s) from)))))
 
 (defn- write! [^Machine m ^js s addr v]
   (set! (.-bus s) (inc (.-bus s)))
@@ -263,9 +338,10 @@
   (cond
     (< addr 0x2000) (bytes/put! (.-ram m) (bit-and addr 0x7FF) v)
     (< addr 0x4000) (do (ppu/cpu-write! (.-ppu m) (.-cart m) addr v) (nmi-check! m s nil))
-    (== addr 0x4014) (dma! m s v)
+    (== addr 0x4014) (dma! s v)
     (== addr 0x4016) (strobe! s v)
-    (< addr 0x4020) nil                                       ; sound: not yet
+    (< addr 0x4018) (apu/write! (.-apu m) addr v)
+    (< addr 0x4020) nil
     :else (cart/cpu-write! (.-cart m) addr v))
   (cycle! m s)
   (watch! s addr v true))
@@ -283,28 +359,37 @@
     (pull [_ sp] (read! m s (bit-or 0x100 (bit-and (inc sp) 0xFF))))
     (read-vector [_ a] (read! m s a))
     (tick [_] (set! (.-bus s) (inc (.-bus s))) (cycle! m s))
-    (dmc-during-instruction? [_] false)))
+    (dmc-during-instruction? [_] (pos? (.-stolen s)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Power, reset, and running
 
+(def ^:const power-on-cycles
+  "How many CPU cycles have gone by when the first instruction starts."
+  7)
 
 (defn create
   "A console with the cartridge in `file` (the bytes of an iNES file),
-  switched on. Throws if the cartridge's mapper isn't supported.
+  switched on. Throws if the cartridge's mapper isn't supported. It makes
+  `sample-rate` samples of sound a second (see `set-sink!`).
 
   It starts as jsnes does, so the two keep in step: the PPU at the start of
   line 241 (but not starting vertical blank until it has been round once),
   and the CPU at the RESET address, 7 cycles in."
-  [file]
-  (let [s #js {:bus 0 :cycles 7 :halt 0 :dmaPage 0 :dmaByte 0 :frames 0 :frameDone false
+  [file sample-rate]
+  (let [s #js {:bus 0 :cycles power-on-cycles :stolen 0 :irqs 0 :sink nil
+               :dmaPage 0 :dmaLeft 0 :dmaByte 0 :dmaFull false :dmaHalt false :dmcWait 0
+               :frames 0 :frameDone false
                :nmiLevel false :raised false :raisedAt 0 :dotsLeft 0
                :nmiPending false :nmiNow false
                :dataBus 0 :strobe 0 :held1 0 :held2 0 :shift1 0 :shift2 0
                :scrollX 0 :scrollY 0
-:irqCart false
+               :irqCart false
                :bpFlags nil :bps [] :hit nil :instrPc 0 :skipExec -1}
-        m (map->Machine {:cpu (cpu/create) :ppu (ppu/create) :ram (bytes/make 0x800)
+        m (map->Machine {:cpu (cpu/create) :ppu (ppu/create)
+                         ;; fetching the RESET address takes the last 2 of those cycles
+                         :apu (apu/create sample-rate (- power-on-cycles 2))
+                         :ram (bytes/make 0x800)
                          :cart (cart/load file) :s s})
         m (assoc m :bus (bus-for m s))]
     (when (satisfies? cart/Clocked (:cart m))
@@ -314,15 +399,24 @@
     (cpu/jump-to-reset-vector! (:cpu m) (:bus m))
     m))
 
+(defn set-sink!
+  "Send the console's sound to `f`, called with each sample as (f left
+  right), 0.0 to 1.0 and the same in both (an NES has one speaker's worth
+  of sound). nil for none."
+  [{:keys [^js s]} f]
+  (set! (.-sink s) f))
+
 (defn press-reset!
-  "Press the reset button: the CPU goes to the address at $FFFC, and the
-  PPU's settings are cleared."
-  [{:keys [cpu bus ppu ^js s]}]
+  "Press the reset button: the CPU goes to the address at $FFFC, the PPU's
+  settings are cleared, and the sound chip's channels are turned off."
+  [{:keys [cpu bus ppu apu ^js s]}]
+  (apu/press-reset! apu)
   (cpu/press-reset! cpu bus)
   (set! (.-cycles s) (+ (.-cycles s) 7))
   (doseq [reg [r/CTRL r/MASK r/W]] (r/set-reg! ppu reg 0))
   (doseq [k ["nmiPending" "nmiNow" "raised"]] (aset s k false))
-  (set! (.-halt s) 0))
+  (set! (.-dmaLeft s) 0)
+  (set! (.-dmcWait s) 0))
 
 (defn set-breakpoints!
   "Stop at these breakpoints (see nes.breakpoints) from now on."
@@ -351,7 +445,7 @@
 (defn- nmi! [{:keys [cpu bus]} ^js s]
   (set! (.-bus s) 0)
   (cpu/nmi! cpu bus)
-  (set! (.-cycles s) (+ (.-cycles s) 7)))
+  (set! (.-cycles s) (+ (.-cycles s) (.-bus s))))
 
 (def ^:private i-flag 0x04)
 
@@ -362,26 +456,37 @@
   passes with 5 and fails with 4 or 6."
   5)
 
+(defn- short-branch?
+  "Was the instruction at `pc` a taken branch that stayed in its page? That
+  is, one that took 3 cycles."
+  [m ^js s pc]
+  (and (== 0x10 (bit-and (peek-cpu m pc) 0x1F))
+       (== 3 (- (.-bus s) (.-stolen s)))))
+
 (defn- irq-due?
-  "Is the cartridge asking for an IRQ, and will the CPU take it after the
-  instruction at `pc`, which ran with P = `p-before`? The CPU looks at the
-  line before the instruction's last cycle, so a request that comes later
-  waits for the next instruction."
+  "Is the cartridge or the sound chip asking for an IRQ, and will the CPU
+  take it after the instruction at `pc`, which ran with P = `p-before`? The
+  CPU looks at the line as the instruction's second-to-last cycle ends, so
+  a request that comes later waits for the next instruction."
   [^Machine m ^js s pc p-before]
-  (and (.-irqCart s)
-       (let [at (cart/irq-since (.-cart m))]
-         (and (>= at 0) (>= (- (ppu/clock (.-ppu m)) at) irq-delay)))
-       (zero? (bit-and (reg (.-cpu m) :p) i-flag))
-       (or (zero? (bit-and p-before i-flag))
-           (== 0x40 (peek-cpu m pc)))))                         ; RTI
+  (and (or (and (pos? (bit-and (.-irqs s) 2))
+                (or (pos? (bit-and (.-irqs s) 4)) (not (short-branch? m s pc))))
+           (and (.-irqCart s)
+                (let [at (cart/irq-since (.-cart m))]
+                  (and (>= at 0) (>= (- (ppu/clock (.-ppu m)) at) irq-delay)))))
+       (let [op (peek-cpu m pc)]
+         (zero? (bit-and (if (or (== op 0x40) (== op 0x00))       ; RTI, BRK
+                           (reg (.-cpu m) :p)
+                           p-before)
+                         i-flag)))))
 
 (defn- irq! [{:keys [cpu bus]} ^js s]
   (set! (.-bus s) 0)
   ;; two cycles of the CPU getting ready, with nothing on the bus, as for NMI
   (cpu/tick bus)
   (cpu/tick bus)
-  (cpu/irq! cpu bus)
-  (set! (.-cycles s) (+ (.-cycles s) 7)))
+  (cpu/take-irq! cpu bus)
+  (set! (.-cycles s) (+ (.-cycles s) (.-bus s))))
 
 (defn step!
   "Run one instruction (and take an NMI after it, if one is due). Returns
@@ -391,14 +496,16 @@
 
   Two things can take a step instead of an instruction: the CPU being held
   for sprite DMA (the step ends early if a picture is finished meanwhile),
-  and an NMI that's due straight away."
+  and an NMI that's due straight away. (The sound chip's DMA happens inside
+  an instruction: see `hold!`.)"
   ([m] (step! m true))
   ([^Machine m breakpoints?]
    (let [cpu (.-cpu m), bus (.-bus m), ^js s (.-s m)]
    ;; held for DMA
    (loop []
-     (when (and (pos? (.-halt s)) (not (.-frameDone s)))
-       (dma-cycle! m s)
+     (when (and (pos? (.-dmaLeft s)) (not (.-frameDone s)))
+       (dma-cycle! m s -1)
+       (set! (.-cycles s) (inc (.-cycles s)))
        (recur)))
    (cond
      (.-frameDone s) (result s)
@@ -416,11 +523,12 @@
          :break
          (do
            (set! (.-instrPc s) pc)
-           ;; an NMI that rose too late in the last instruction: after this one
+         ;; an NMI that rose too late in the last instruction: after this one
            (when (.-raised s)
              (set! (.-nmiPending s) true)
              (set! (.-raised s) false))
            (set! (.-bus s) 0)
+           (set! (.-stolen s) 0)
            (set! (.-dotsLeft s) 0)
            (let [p-before (reg cpu :p)
                  c (cpu/step! cpu bus)]
@@ -428,13 +536,13 @@
                (throw (ex-info (str "The CPU has stopped: the instruction at $" (.toString pc 16)
                                     " jams a real 6502. Reset or load a ROM to start again.")
                                {:pc pc})))
-             ;; cycles that didn't use the bus
-             (when (< (.-bus s) c)
-               (let [missing (- c (.-bus s))]
-                 (set! (.-bus s) c)
-                 (dots! m s (* 3 missing))))
-             (set! (.-cycles s) (+ (.-cycles s) c))
-             ;; an NMI that rose in this instruction, early enough: next
+           ;; cycles that didn't use the bus
+             (let [all (+ c (.-stolen s))]
+               (while (< (.-bus s) all)
+                 (set! (.-bus s) (inc (.-bus s)))
+                 (cycle! m s)))
+             (set! (.-cycles s) (+ (.-cycles s) (.-bus s)))
+           ;; an NMI that rose in this instruction, early enough: next
              (when ^boolean (.-raised s)
                (when (>= (+ (* 3 (- (.-bus s) (.-raisedAt s))) (.-dotsLeft s)) 5)
                  (set! (.-nmiNow s) true)

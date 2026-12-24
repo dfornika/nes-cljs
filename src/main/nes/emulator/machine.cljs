@@ -1,11 +1,11 @@
 (ns nes.emulator.machine
   "An `Emulator` backed by NES.cljs's own console (nes.machine): our CPU,
-  our PPU, the cartridge types in nes.cartridge (mappers 0 to 4), and
-  no sound yet.
+  our PPU, our sound chip, and the cartridge types in nes.cartridge
+  (mappers 0 to 4).
 
   It does what nes.emulator.jsnes does, through the same protocols, so the
-  app can use either. A few things only jsnes has so far: sound, the bus
-  monitor, the code/data log, and mappers other than 0."
+  app can use either. A few things only jsnes has so far: the bus monitor,
+  the code/data log, and other mappers."
   (:require [nes.bytes :as bytes]
             [nes.cartridge :as cart]
             [nes.cpu.core :as cpu]
@@ -19,11 +19,13 @@
 (defn- ppu-of [m] (:ppu m))
 
 (defrecord MachineEmulator [^js state]
-  ;; state: #js {:m the machine, :file the iNES file, :onFrame, :out (a picture buffer)}
+  ;; state: #js {:m the machine, :file the iNES file, :onFrame, :sink (for sound),
+  ;;             :out (a picture buffer)}
   emu/Emulator
   (load-rom! [_ bytes]
     (let [file (js/Uint8Array.from bytes)]
-      (set! (.-m state) (machine/create file))
+      (set! (.-m state) (machine/create file emu/sample-rate))
+      (machine/set-sink! (.-m state) (.-sink state))
       (set! (.-file state) file)
       (machine/set-breakpoints! (.-m state) (.-bps state))))
   (press-reset! [_] (machine/press-reset! (.-m state)))
@@ -39,7 +41,9 @@
       done?))
   (button-down! [_ player button] (machine/button! (.-m state) player button true))
   (button-up! [_ player button] (machine/button! (.-m state) player button false))
-  (set-audio-sink! [_ _] nil)                ; no sound yet
+  (set-audio-sink! [_ f]
+    (set! (.-sink state) f)
+    (when-let [m (.-m state)] (machine/set-sink! m f)))
   (picture-so-far! [_]
     (let [m (.-m state)
           line (ppu/line (ppu-of m))]
@@ -136,7 +140,7 @@
   "Make an emulator backed by nes.machine. `on-frame` is called with a
   Uint32Array of 256x240 pixels (0x00BBGGRR) each time a frame finishes."
   [{:keys [on-frame]}]
-  (->MachineEmulator #js {:m nil :file nil :onFrame on-frame :bps []
+  (->MachineEmulator #js {:m nil :file nil :onFrame on-frame :sink nil :bps []
                           :out (js/Uint32Array. (* 256 240))}))
 
 (defn match-jsnes!

@@ -44,6 +44,19 @@ const shotDir = path.resolve(process.env.SMOKE_SHOTS || 'smoke-failures');
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? {executablePath: process.env.CHROMIUM_PATH} : {});
 try {
   const page = await browser.newPage({viewport: {width: 1400, height: 1000}});
+  // Listen in on the sound: how loud the loudest sample sent to the
+  // browser's audio thread (nes.app.audio) has been, and how many were sent.
+  await page.addInitScript(() => {
+    window.heard = {samples: 0, peak: 0};
+    const post = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (message, ...rest) {
+      if (message instanceof Float32Array) {
+        window.heard.samples += message.length;
+        for (const v of message) window.heard.peak = Math.max(window.heard.peak, Math.abs(v));
+      }
+      return post.call(this, message, ...rest);
+    };
+  });
   // Waits are for things to happen, so they can be generous: a slow
   // machine takes longer, a fast one doesn't wait.
   page.setDefaultTimeout(10000);
@@ -203,6 +216,15 @@ try {
     const f1 = await until(async () => { const f = await frame(); return f > f0 + 10 && f; });
     const colors = await until(async () => { const n = await colorsOnScreen(); return n > 3 && n; });
     check(true, `NES.cljs's own console runs Star Run (frame ${f0} → ${f1}, ${colors} colors)`);
+
+    // its sound chip: Star Run plays music once the game starts
+    await page.click('text=/Sound off/');
+    await page.waitForSelector('text=/Sound on/');
+    await page.keyboard.press('Enter', {delay: 200});
+    await page.evaluate(() => { window.heard = {samples: 0, peak: 0}; });
+    const heard = await until(() => page.evaluate(() => window.heard.samples > 24000 && window.heard.peak > 0.02 && window.heard));
+    check(true, `and its sound chip can be heard (loudest sample ${heard.peak.toFixed(2)})`);
+    await page.click('text=/Sound on/');
     // Check it against jsnes for a while: no differences
     await page.click('button:text-is("CPU")');
     await page.click('button:text-is("Check against jsnes as you play")');
