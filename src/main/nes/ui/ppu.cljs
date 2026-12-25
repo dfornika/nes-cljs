@@ -124,9 +124,10 @@
               (if (zero? w)
                 " (the next PPUSCROLL or PPUADDR write is the first of two)"
                 " (the next PPUSCROLL or PPUADDR write is the second of two)")]]
-     [:p {:style (merge muted {:font-size "12px"})}
-      "jsnes draws a line at a time, so while the picture is being drawn its "
-      [:span {:style mono} "v"] " follows its own renderer, not a real PPU's dot by dot."]]))
+     (when (= :jsnes (:machine @db))
+       [:p {:style (merge muted {:font-size "12px"})}
+        "jsnes draws a line at a time, so while the picture is being drawn its "
+        [:span {:style mono} "v"] " follows its own renderer, not a real PPU's dot by dot."])]))
 
 ;; ---------------------------------------------------------------------------
 ;; Where the PPU is in the frame

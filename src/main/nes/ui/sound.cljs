@@ -120,9 +120,11 @@
   [:div
    [:p {:style {:margin-top 0}}
     "This tab looks inside NES.cljs's own sound chip, and the game is running on jsnes, which has another."]
-   [:button {:on-click #(console/use-machine! :nes-cljs)} "Run it on NES.cljs's own console"]
+   [:button {:on-click #(console/run-on! :nes-cljs) :disabled (:needs-jsnes? @db)} "Run it on NES.cljs's own console"]
    [:p {:style (merge muted-text {:font-size "13px"})}
-    "The game starts again from power on. You can switch back in the CPU tab."]])
+    (if (:needs-jsnes? @db)
+      "But our console can't: it doesn't have this type of cartridge yet."
+      "The game starts again from power on. You can switch back in the CPU tab.")]])
 
 (defn sound-view []
   (r/with-let [_ nil]

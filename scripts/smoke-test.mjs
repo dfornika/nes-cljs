@@ -206,10 +206,15 @@ try {
     check(true, `Star Run: running right moves the camera (x ${moved})`);
   });
 
+  // Which emulator the game is running on, from the CPU tab
+  const machine = async (p = page) => {
+    await p.click('button:text-is("CPU")');
+    return p.locator('input[name="machine"]:checked').getAttribute('value');
+  };
+
   await step("NES.cljs's own console", async () => {
-    // Switch the game to our own CPU and PPU: it starts again, and runs.
-    await page.click('button:text-is("CPU")');
-    await page.locator('input[name="machine"]').nth(1).click();
+    // Games run on our own CPU, PPU and sound chip unless you say otherwise.
+    check(await machine() === 'nes-cljs', "games run on NES.cljs's own console");
     await page.waitForSelector('text=/nes\\.machine/');
     await page.click('button:text-is("PPU")');
     const f0 = await frame();
@@ -250,9 +255,44 @@ try {
     await until(async () => { const f = await frame(); return f > g0 + 10 && f; });
     const shown = await until(async () => { const n = await colorsOnScreen(); return n > 3 && n; });
     check(true, `NES.cljs's own console runs the 240p Test Suite, mapper 2 (${shown} colors)`);
+  });
+
+  await step('jsnes', async () => {
+    // Choosing jsnes is remembered the next time the page is opened...
     await page.click('button:text-is("CPU")');
-    await page.locator('input[name="machine"]').nth(0).click();
+    await page.click('input[name="machine"][value="jsnes"]');
     await page.waitForSelector('text=/jsnes is a JavaScript emulator/');
+    await page.reload();
+    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Hello")');
+    await page.waitForSelector('.rom-name:has-text("hello")');
+    check(await machine() === 'jsnes', 'choosing jsnes is remembered');
+    await until(async () => (await colorsOnScreen()) > 1);
+    // ...and so is changing back
+    await page.click('input[name="machine"][value="nes-cljs"]');
+    await page.waitForSelector('text=/nes\\.machine/');
+
+    // A cartridge type our console doesn't have (Hello, its header changed
+    // to say mapper 66) goes to jsnes by itself; the next game doesn't.
+    const rom = fs.readFileSync(path.join(siteDir, 'roms/cartridj/hello.nes'));
+    rom[6] = (rom[6] & 0x0F) | 0x20;
+    rom[7] = (rom[7] & 0x0F) | 0x40;
+    await page.locator('input[type=file]').first().setInputFiles([{name: 'gxrom.nes', mimeType: 'application/octet-stream', buffer: rom}]);
+    await page.waitForSelector('.rom-name:has-text("gxrom")');
+    await page.waitForSelector('text=/own console doesn\'t have yet \\(mapper 66/');
+    check(await machine() === 'jsnes', "a cartridge our console can't run goes to jsnes");
+    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Hello")');
+    await page.waitForSelector('.rom-name:has-text("hello")');
+    check(await machine() === 'nes-cljs', 'and the next game is back on ours');
+
+    // The Schematic's live traffic needs jsnes for now
+    await page.click('button:text-is("Schematic")');
+    await page.click('button:text-is("Show live traffic, on jsnes")');
+    await page.waitForSelector('text=/Live: traffic per second/');
+    await page.click('label:has-text("Show live traffic") input');
+    await page.waitForSelector('text=/Live traffic is off/');
+    check(await machine() === 'jsnes', 'the Schematic shows live traffic, on jsnes');
   });
 
   await step('Star Tower plays', async () => {
@@ -462,7 +502,7 @@ try {
   await step('code log', async () => {
     // Record some play, then follow the code: routines turn up.
     await page.click('button:text-is("Code")');
-    await page.click('button:text-is("● Record")');
+    await page.click('button:text-is("Run it on jsnes and record")');
     await until(async () => {
       const t = await page.locator('text=/frames recorded/').textContent();
       return parseInt(t) > 60;
@@ -488,6 +528,9 @@ try {
     }, 120000);
     check(verdict.includes('identical'), `ClojureScript CPU runs, and matches jsnes (${verdict.slice(0, 60)})`);
     await page.click('text=jsnes\'s 6502');
+    // back to our console for the rest
+    await page.click('input[name="machine"][value="nes-cljs"]');
+    await page.waitForSelector('text=/nes\\.machine/');
   });
 
   await step('lens editing', async () => {

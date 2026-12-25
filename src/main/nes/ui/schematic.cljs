@@ -11,6 +11,7 @@
   (:require [clojure.string :as str]
             [reagent.core :as r]
             [nes.app.bus-monitor :as bus]
+            [nes.app.console :as console]
             [zeropage.disasm :refer [hex]]
             [nes.memory-map :as memory-map]
             [nes.ui.memory :as memory-view]
@@ -483,16 +484,23 @@
     [:span {:style muted} " (watches every access on the bus; can slow the game on slower devices)"]]])
 
 (defn- schematic-body []
-  (let [{:keys [rom status]} @db
-        live? @bus/live?
+  (let [{:keys [rom status machine]} @db
+        ;; our console has no bus monitor yet
+        can-watch? (not= machine :nes-cljs)
+        live? (and can-watch? @bus/live?)
         activity @bus/bus-activity
         step? (and live? (= status :paused) (= :step (:kind activity)))
         activity (if (and live? (or step? (= status :running))) activity {:counts {}})
         header (:header rom)]
     [:div
-     [live-switch]
+     (if can-watch?
+       [live-switch]
+       [:div {:style {:font-size "13px" :margin-bottom "6px"}}
+        [:button {:on-click #(do (bus/set-live! true) (console/run-on! :jsnes))} "Show live traffic, on jsnes"]
+        [:span {:style muted} " (the game starts again: NES.cljs's own console can't show its bus yet)"]])
      [:div {:style (merge muted {:font-size "13px" :margin-bottom "6px"})}
       (cond
+        (not can-watch?) "The parts of the console, and how they're wired together."
         (not live?) "Live traffic is off: switch it on to see the wires light up as the game runs."
         :else
         (case status

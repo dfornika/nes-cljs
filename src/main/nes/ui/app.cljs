@@ -424,7 +424,7 @@
   panel scrolls inside itself. Beside the screen, a bar between the two
   drags to give either more room."
   []
-  (let [{:keys [theater? error console-width]} @db]
+  (let [{:keys [theater? error console-width slow]} @db]
     [:div {:class (str "app" (when theater? " theater"))}
      [header]
      [ui/error-boundary
@@ -440,6 +440,13 @@
          [controls]
          [sound-and-speed]
          [overlay-view/chooser]]
+        (when slow
+          [c/callout {:kind :warning :class "slow-notice"}
+           [:div "This device runs NES.cljs's own console at about " (js/Math.round slow)
+            " frames a second, and full speed is 60. jsnes needs less, so it should play better here."]
+           [:div {:style {:margin-top "8px" :display "flex" :gap "8px" :flex-wrap "wrap"}}
+            [:button {:on-click #(console/use-machine! :jsnes)} "Use jsnes (starts the game again)"]
+            [:button {:on-click console/slow-is-ok!} "Keep going"]]])
         (when error
           [c/callout {:kind :error} error])]
        (if theater?
