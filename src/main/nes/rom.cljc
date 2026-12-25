@@ -74,6 +74,16 @@
 (defn rom-hash
   "The SHA-1 of the ROM's contents without its 16-byte header, as hex.
   This identifies a game however its file is named, and is the hash ROM
-  databases like No-Intro list (as \"SHA-1 without header\")."
+  databases like No-Intro list (as \"SHA-1 without header\").
+
+  Some files have a little extra on the end, such as a title or zeros,
+  which isn't part of the game. The header says how big the game is, so
+  anything past that is left out."
   [bytes]
-  (sha1 (bytes/slice bytes 16)))
+  (let [{:keys [prg-banks prg-size chr-size trainer? nes2?]} (parse-header bytes)
+        end (+ 16 (if trainer? 512 0) (or prg-size 0) (or chr-size 0))]
+    ;; (an NES 2.0 header can keep part of the sizes elsewhere, so those
+    ;; files are taken whole)
+    (sha1 (if (and prg-banks (pos? prg-banks) (not nes2?) (< end (bytes/size bytes)))
+            (bytes/slice bytes 16 end)
+            (bytes/slice bytes 16)))))

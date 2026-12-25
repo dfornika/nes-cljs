@@ -23,6 +23,7 @@
     [:u8 addr]              unsigned byte, 0-255
     [:s8 addr]              signed byte, -128 to 127
     [:u16 addr]             16-bit number, low byte first (the 6502's order)
+    [:u24 addr]             24-bit number, low byte first
     [:u16.8 addr]           24-bit fixed point: a fraction byte, then a
                             16-bit whole number (positions on wide levels)
     [:u8.8 addr]            16-bit fixed point: a fraction byte, then a whole
@@ -63,7 +64,7 @@
             [nes.inspect.snapshot :as snapshot]
             [nes.inspect.text-table :as text-table]))
 
-(def ^:private sizes {:u8 1 :s8 1 :u16 2 :u8.8 2 :s8.8 2 :u16.8 3 :bool 1 :enum 1 :bits 1})
+(def ^:private sizes {:u8 1 :s8 1 :u16 2 :u24 3 :u8.8 2 :s8.8 2 :u16.8 3 :bool 1 :enum 1 :bits 1})
 
 (defn- size-of [type]
   (or (sizes type)
@@ -97,6 +98,8 @@
       :s8 (when-let [b (byte addr)] (if (>= b 0x80) (- b 0x100) b))
       :u16 (let [lo (byte addr) hi (byte (inc addr))]
              (when (and lo hi) (bit-or lo (bit-shift-left hi 8))))
+      :u24 (let [[lo mid hi] (bytes addr 3)]
+             (when (and lo mid hi) (+ lo (* 256 mid) (* 65536 hi))))
       :u16.8 (let [f (byte addr) lo (byte (inc addr)) hi (byte (+ addr 2))]
                (when (and f lo hi)
                  (/ (+ f (* 256 lo) (* 65536 hi)) 256.0)))
@@ -164,6 +167,7 @@
     (case type
       (:u8 :s8) [(w addr (number value))]
       :u16 (let [v (number value)] [(w addr v) (w (inc addr) (bit-shift-right v 8))])
+      :u24 (let [v (number value)] [(w addr v) (w (inc addr) (bit-shift-right v 8)) (w (+ addr 2) (bit-shift-right v 16))])
       :u16.8 (let [v (util/round (* 256 (if (number? value) value (util/parse-number value))))]
                [(w addr v) (w (inc addr) (bit-shift-right v 8)) (w (+ addr 2) (bit-shift-right v 16))])
       (:u8.8 :s8.8) (let [v (util/round (* 256 (if (number? value) value (util/parse-number value))))]
@@ -220,7 +224,7 @@
   ([spec] (editable? spec []))
   ([[type addr & args] path]
    (case type
-     (:u8 :s8 :u16 :u8.8 :s8.8 :u16.8 :bool :enum :bcd :bcd-le :digits :text) (empty? path)
+     (:u8 :s8 :u16 :u24 :u8.8 :s8.8 :u16.8 :bool :enum :bcd :bcd-le :digits :text) (empty? path)
      :bits (= 1 (count path))
      :array (and (seq path) (editable? (elem-spec (second args) 0) (rest path)))
      :struct (and (seq path)
@@ -274,16 +278,32 @@
   (swap! registry dissoc [rom name])
   nil)
 
+;; {sha1 title}
+(defonce ^:private games (atom {}))
+
+(defn game!
+  "Say that the ROM with this `sha1` is the game called `title`, for
+  listing the games we have lenses for."
+  [sha1 title]
+  (swap! games assoc sha1 title))
+
+(defn known-games
+  "The games we have lenses for: [{:sha1 ... :title ...}], by title."
+  []
+  (vec (sort-by :title (for [[sha1 title] @games] {:sha1 sha1 :title title}))))
+
 (defn matches?
   "Does lens `entry` apply to the ROM described by `rom`
   ({:sha1 ... :name ...}, as in the app db)? How it matched: :sha1,
-  :file-name, :any, or nil."
+  :file-name, :any, or nil. :borrowed if it's for the game the user says to
+  treat this one as (`:treat-as` in `rom`, a SHA-1)."
   [entry rom]
   (let [k (:rom entry)]
     (cond
       (= k :any) :any
       (and (:sha1 rom) (= k (:sha1 rom))) :sha1
-      (and (:name rom) (= k (:name rom))) :file-name)))
+      (and (:name rom) (= k (:name rom))) :file-name
+      (and (:treat-as rom) (= k (:treat-as rom))) :borrowed)))
 
 (defn lenses-for
   "The lenses that apply to `rom` ({:sha1 ... :name ...}), the game's own

@@ -60,6 +60,7 @@
   "Both lenses' fields together."
   (into player board))
 
+(lens/game! sha1 "Concentration Room")
 (lens/register! {:rom sha1
                  :name "Pointer & score"
                  :doc "Where the pointer is, and how many tries are left."

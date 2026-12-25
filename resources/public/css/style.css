@@ -389,3 +389,15 @@ body:has(.app.theater), .app:fullscreen {
         color: #57606a;
     }
 }
+
+/* The Lens tab's fields: a name, where it is, and its value, in three
+   columns. On a phone the value goes below the other two, so it isn't
+   pushed off the side. */
+@media (max-width: 600px) {
+  .lens-fields, .lens-fields > tbody { display: block; }
+  .lens-fields > tbody > tr { display: flex; flex-wrap: wrap; }
+  .lens-fields > tbody > tr > td:last-child {
+    box-sizing: border-box; flex: 0 0 100%; max-width: 100%;
+    padding-top: 0 !important; overflow-x: auto;
+  }
+}

@@ -189,7 +189,8 @@
    ;; only the first five slots have one
    [:boss-hits [:array 0x7CF6 5 :u8]]])
 
-(doseq [rom [sha1 rev-1-sha1]]
+(doseq [[rom title] {sha1 "Super Mario Bros. 3 (USA)", rev-1-sha1 "Super Mario Bros. 3 (USA) (Rev 1)"}]
+  (lens/game! rom title)
   (text-table/register! {:rom rom :name "Words" :table letters})
   (text-table/register! {:rom rom :name "The ending" :table ending-letters})
   (lens/register! {:rom rom :name "Mario" :fields mario
