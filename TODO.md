@@ -299,6 +299,11 @@ played. So combine them.
   `nes.ppu.core/run-dots!`). About 10 → 5 ms a frame, with every frame's state unchanged
   - [ ] What's left, from a profile: the CPU and its bus about half, the PPU's tiles a quarter;
     `find-sprites!` makes a lot of garbage for what it does
+- [x] **Our console is the default** (2026-12-24). jsnes runs cartridges ours can't (mappers past
+  4), and is offered when a device can't keep up (`nes.app.pace`). In Chromium slowed 4x, ours gets
+  about 40 fps and jsnes 60
+  - [ ] So that jsnes isn't needed for them: our console's own bus monitor (the Schematic's live
+    traffic) and code/data log (the Code tab)
 - [ ] **An enhanced mode** – after our own PPU: options for any ROM (no sprite limit,
   overclocking without changing what's on screen, other master palettes), then a "meta-NES
   mapper" (per-tile palettes, a multiplier, more sprites, extra sound), and perhaps one day a

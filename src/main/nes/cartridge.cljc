@@ -427,6 +427,11 @@
    2 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Uxrom prg-rom prg-ram chr-mem video 0))
    3 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Cnrom prg-rom prg-ram chr-mem video 0))})
 
+(defn supported?
+  "Can this console run a cartridge with this mapper?"
+  [mapper]
+  (contains? mappers mapper))
+
 (defn load
   "A cartridge from the bytes of an iNES file. Throws if its mapper isn't
   one we have (see `mappers`)."

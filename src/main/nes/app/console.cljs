@@ -16,9 +16,11 @@
             [nes.app.bus-monitor :as bus]
             [nes.app.checking :as checking]
             [nes.app.current :as current]
+            [nes.app.pace :as pace]
             [nes.app.screen :as screen]
             [nes.app.sound :as sound]
             [nes.app.state :refer [db]]
+            [nes.cartridge :as cart]
             [nes.emulator :as emu]
             [nes.emulator.jsnes :as jsnes]
             [nes.emulator.machine :as machine]
@@ -35,9 +37,17 @@
 ;; Which CPU runs the game: :jsnes or :cljs (see nes.emulator/CpuChoice)
 (defonce ^:private cpu-choice (atom :jsnes))
 
-;; Which emulator runs the game: :jsnes, or :nes-cljs (NES.cljs's own
-;; console, nes.machine: our CPU and PPU)
-(defonce ^:private machine-choice (atom :jsnes))
+;; Which emulator to run games on: :nes-cljs (NES.cljs's own console,
+;; nes.machine), or :jsnes. Ours, unless the user has chosen jsnes; their
+;; choice is remembered between visits. (What the game that's loaded is
+;; running on is `:machine` in `db`: see `load-bytes!`.)
+(def ^:private machine-key "nes-cljs.machine")
+
+(defn- saved [k] (try (.getItem js/localStorage k) (catch :default _ nil)))
+(defn- save! [k v] (try (.setItem js/localStorage k v) (catch :default _ nil)))
+
+(defonce ^:private machine-choice
+  (atom (if (= "jsnes" (saved machine-key)) :jsnes :nes-cljs)))
 
 ;; The ROM loaded last, as loaded, so switching emulators can load it again
 (defonce ^:private last-rom (atom nil))
@@ -58,9 +68,10 @@
   (swap! db assoc :cpu which))
 
 (defn machine-in-use
-  "Which emulator runs games: :jsnes or :nes-cljs."
+  "Which emulator the game is running on: :jsnes or :nes-cljs. With no
+  game loaded, the one the next will use."
   []
-  @machine-choice)
+  (or (:machine @db) @machine-choice))
 
 (defn clear-code-log! []
   (when-let [e (current/emulator-instance)] (emu/clear-code-log! e)))
@@ -170,6 +181,35 @@
   (refresh-inspectors!))
 
 ;; ---------------------------------------------------------------------------
+;; Keeping up
+;;
+;; Our console needs a faster device than jsnes does. If this one can't
+;; run it at full speed, `:slow` in `db` says how fast it's going, and the
+;; page offers jsnes (nes.ui.app).
+
+(def ^:private slow-ok-key "nes-cljs.slow-ok")
+
+(defonce ^:private pace-seen (atom nil))
+
+(defn- watch-pace!
+  "The page ran `frames` frames just before time `ts`."
+  [ts frames]
+  (when (and (= :nes-cljs (:machine @db))
+             (= 1 (speed))
+             ;; these slow the game down themselves
+             (not (checking/compared-frames))
+             (not (:slow @db)))
+    (let [{:keys [slow? fps]} (swap! pace-seen pace/note ts frames)]
+      (when (and slow? (not (saved slow-ok-key)))
+        (swap! db assoc :slow fps)))))
+
+(defn slow-is-ok!
+  "The user would rather stay on our console: don't mention it again."
+  []
+  (save! slow-ok-key "yes")
+  (swap! db dissoc :slow))
+
+;; ---------------------------------------------------------------------------
 ;; The loop
 
 (defn- tick [ts]
@@ -194,6 +234,7 @@
             (when (>= (- ts @last-inspect) inspect-interval-ms)
               (reset! last-inspect ts)
               (refresh-inspectors!))
+            (watch-pace! ts frames)
             (swap! clock assoc :last-ts ts :behind-ms (- behind (* frames frame-ms)))
             (schedule!)))
         (catch :default err
@@ -359,8 +400,13 @@
 (defn load-bytes!
   "Insert the ROM in `bytes` (a Uint8Array) and start it running.
   `rom-name` is just for display. (nes.app.loading gets the bytes from
-  files, URLs and zips.)"
-  [rom-name ^js bytes]
+  files, URLs and zips.)
+
+  It runs on `:on` (:nes-cljs or :jsnes) if that's given, or else on the
+  user's choice. But a cartridge type our console doesn't have always runs
+  on jsnes. `:machine` in `db` says which it is, and `:needs-jsnes?` whether
+  that's the cartridge's doing."
+  [rom-name ^js bytes & {:keys [on]}]
   (pause!)
   (checking/stop! "another game was loaded")
   (reset! last-rom {:name rom-name :bytes bytes})
@@ -369,7 +415,10 @@
       (let [on-frame (fn [pixels]
                        (screen/draw! pixels)
                        (checking/keep-picture! pixels))
-            e ((if (= @machine-choice :nes-cljs) machine/create jsnes/create) {:on-frame on-frame})]
+            ours? (cart/supported? (:mapper header))
+            which (if ours? (or on @machine-choice) :jsnes)
+            e ((if (= which :nes-cljs) machine/create jsnes/create) {:on-frame on-frame})]
+        (reset! pace-seen nil)
         (emu/set-audio-sink! e on-audio-sample)
         (emu/mute-channels! e (sound/muted))
         (emu/load-rom! e bytes)
@@ -382,6 +431,9 @@
         (swap! db assoc
                :rom {:name rom-name :size (.-length bytes) :header header
                      :sha1 (rom/rom-hash bytes)}
+               :machine which
+               :needs-jsnes? (not ours?)
+               :slow nil
                :status :paused
                :overlays #{}
                :error nil)
@@ -393,14 +445,23 @@
                :error (str "Couldn't load " rom-name ": " (ex-message err)))))
     (swap! db assoc :error (str rom-name " isn't an iNES (.nes) file."))))
 
+(defn run-on!
+  "Start the loaded game again from power on, on :jsnes or :nes-cljs
+  (NES.cljs's own console). Just this game: the next one runs on the
+  user's choice as usual."
+  [which]
+  (when-let [{:keys [name bytes]} @last-rom]
+    (load-bytes! name bytes :on which)))
+
 (defn use-machine!
-  "Run games on :jsnes or :nes-cljs (NES.cljs's own console), now and for
-  ROMs loaded later. The game loaded now starts again from power on."
+  "The user's choice: run games on :jsnes or :nes-cljs from now on, and
+  the next time they visit. The game loaded now starts again on it."
   [which]
   (reset! machine-choice which)
-  (swap! db assoc :machine which)
-  (when-let [{:keys [name bytes]} @last-rom]
-    (load-bytes! name bytes)))
+  (save! machine-key (name which))
+  (if @last-rom
+    (run-on! which)
+    (swap! db assoc :machine which)))
 
 (defn compare!
   "Start the loaded game again on our console, with jsnes beside it, fed
@@ -408,8 +469,6 @@
   nes.app.checking), and pause at the first difference."
   []
   (when-let [{:keys [name bytes]} @last-rom]
-    (reset! machine-choice :nes-cljs)
-    (swap! db assoc :machine :nes-cljs)
-    (load-bytes! name bytes)
+    (load-bytes! name bytes :on :nes-cljs)
     (when-let [ours (current/emulator-instance)]
       (checking/start! ours bytes))))

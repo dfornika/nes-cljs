@@ -357,25 +357,31 @@
      (when result [difference result])]))
 
 (defn- machine-choice []
-  (let [which (or (:machine @db) (console/machine-in-use))
+  (let [which (console/machine-in-use)
+        needs-jsnes? (:needs-jsnes? @db)
         option (fn [k label]
                  [:label {:style {:margin-right "14px" :cursor "pointer"}}
-                  [:input {:type "radio" :name "machine" :checked (= which k)
+                  [:input {:type "radio" :name "machine" :value (name k) :checked (= which k)
+                           :disabled (and needs-jsnes? (= k :nes-cljs))
                            :on-change #(console/use-machine! k)}]
                   " " label])]
     [:div {:style {:border "1px solid #d0d7de" :border-radius "6px" :padding "8px 12px"
                    :margin-bottom "10px" :font-size "13px"}}
      [:div [:strong "Run the game on: "]
-      (option :jsnes "jsnes")
-      (option :nes-cljs "NES.cljs's own console")]
+      (option :nes-cljs "NES.cljs's own console")
+      (option :jsnes "jsnes")]
      [:div {:style (merge muted {:font-size "12px" :margin-top "4px"})}
-      (if (= which :nes-cljs)
+      (cond
+        needs-jsnes?
+        [:span "This cartridge is a type NES.cljs's own console doesn't have yet (mapper "
+         (get-in @db [:rom :header :mapper]) "; it has 0 to 4), so the game is running on jsnes, a JavaScript emulator."]
+        (= which :nes-cljs)
         [:span "Our 6502 (" [:span {:style mono} "nes.cpu.core"] "), our PPU ("
          [:span {:style mono} "nes.ppu.core"] ", one dot at a time) and our sound chip ("
          [:span {:style mono} "nes.apu.core"] "), wired together in "
-         [:span {:style mono} "nes.machine"] ". Cartridges with mappers 0 to 4 only, "
-         "and slower than jsnes: it's written to be read, not yet to be fast. The Sound tab shows what its sound chip is playing."]
-        "jsnes is a JavaScript emulator, with sound and many cartridge types. Switching starts the game again from power on.")]
+         [:span {:style mono} "nes.machine"] ". The Sound tab shows what its sound chip is playing."]
+        :else
+        "jsnes is a JavaScript emulator, with many cartridge types. It's faster, so try it if a game runs slowly. Switching starts the game again from power on.")]
      (when (= which :nes-cljs)
        [compare-panel @current/inspect-tick])]))
 

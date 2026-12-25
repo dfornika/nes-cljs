@@ -271,7 +271,7 @@ together:
   fixed mirroring. Every game we've made, and nestest, are mapper 0.
 - **Sound:** (done since: `nes.apu.*`, 2026-12-24.) None at first. The APU is its own project. Until it exists,
   the app's default stays jsnes, and our console is a choice beside it,
-  like the CPU choice is now.
+  like the CPU choice is now. (Ours is the default since 2026-12-24.)
 - **The `nes.emulator` protocols:** `Emulator`, `Inspect`, `Poke`,
   `Debug` and `CodeLog`. Most methods are now direct reads of our own
   arrays. `picture-so-far!` and `ppu-state` are free, since the PPU knows
@@ -394,7 +394,8 @@ the CPU. Ways to get there, in order:
 
 Steps 1-4 make a console that runs our own games silently. That's the
 first milestone. Sound (the APU) is a separate plan, after this one. Until
-then jsnes stays the default in the app.
+then jsnes stays the default in the app. (Both done: ours is the default
+since 2026-12-24.)
 
 ## Things to watch
 

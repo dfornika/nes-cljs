@@ -246,7 +246,8 @@
         filters (r/atom {:sort-by-name "most called"})]
     (fn []
       (let [tick @current/inspect-tick
-            recording? (:code-logging? @db)
+            can-record? (not= :nes-cljs (:machine @db))   ; our console can't yet
+            recording? (and can-record? (:code-logging? @db))
             log (console/code-log)
             rom-key (get-in @db [:rom :sha1])
             res (when (= rom-key (:rom @result)) (:value @result))]
@@ -257,11 +258,18 @@
           "Every instruction the CPU runs marks its bytes as code, every other read from ROM as data, "
           "and every JSR marks the start of a subroutine. Then Find routines follows the code from "
           "there to find more, including code that hasn't run yet."]
+         (when-not can-record?
+           [:p {:style {:font-size "14px"}}
+            "NES.cljs's own console can't record this yet, but jsnes can. The game will start again from power on, already recording."])
          [:div {:style {:display "flex" :gap "8px" :align-items "center" :flex-wrap "wrap" :margin-bottom "10px"}}
-          [:button {:on-click #(console/log-code! (not recording?))
-                    :disabled (nil? (current/emulator-instance))
-                    :style {:font-weight "bold" :color (when-not recording? "#cf222e")}}
-           (if recording? "■ Stop recording" "● Record")]
+          (if can-record?
+            [:button {:on-click #(console/log-code! (not recording?))
+                      :disabled (nil? (current/emulator-instance))
+                      :style {:font-weight "bold" :color (when-not recording? "#cf222e")}}
+             (if recording? "■ Stop recording" "● Record")]
+            [:button {:on-click #(do (console/log-code! true) (console/run-on! :jsnes))
+                      :style {:font-weight "bold"}}
+             "Run it on jsnes and record"])
           [:button {:on-click #(do (console/clear-code-log!) (reset! result nil)) :disabled (nil? log)} "Clear"]
           [:button {:on-click #(reset! result {:rom rom-key :value (find-routines log)})
                     :disabled (nil? (current/emulator-instance))
