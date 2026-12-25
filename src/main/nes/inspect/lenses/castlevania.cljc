@@ -80,7 +80,8 @@
 
 (def objects [[:in-use [:fn slots-in-use]]])
 
-(doseq [rom [sha1 rev-1-sha1]]
+(doseq [[rom title] {sha1 "Castlevania (USA)", rev-1-sha1 "Castlevania (USA) (Rev 1)"}]
+  (lens/game! rom title)
   (lens/register! {:rom rom :name "Simon" :fields simon
                    :doc "Simon's health (64 is full), hearts, whip and weapon, and where he is."})
   (lens/register! {:rom rom :name "Game" :fields game

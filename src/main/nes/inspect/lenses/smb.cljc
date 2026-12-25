@@ -116,6 +116,7 @@
    [:bowser-hit-points [:u8 0x0483]]
    [:power-up [:enum 0x0039 {0 "mushroom" 1 "fire flower" 2 "star" 3 "1-up mushroom"}]]])
 
+(lens/game! sha1 "Super Mario Bros. (World)")
 (lens/register! {:rom sha1 :name "Mario" :fields mario
                  :doc "Mario (or Luigi): his size and power, where he is, how fast he's going. Set the star timer and nothing can touch him for a while."})
 (lens/register! {:rom sha1 :name "Game" :fields game

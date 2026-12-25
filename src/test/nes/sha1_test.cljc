@@ -22,3 +22,15 @@
     (bytes/copy-into! rom (bytes/from [0x4E 0x45 0x53 0x1A 1 1]) 0)
     (bytes/copy-into! rom body 16)
     (is (= (sha1 body) (rom/rom-hash rom)))))
+
+(deftest rom-hash-skips-anything-on-the-end
+  ;; one bank of program and one of tiles
+  (let [size (+ 16 16384 8192)
+        rom (fn [extra & [flags7]]
+              (doto (bytes/make (+ size extra))
+                (bytes/copy-into! (bytes/from [0x4E 0x45 0x53 0x1A 1 1 0 (or flags7 0)]) 0)
+                (bytes/copy-into! (bytes/from [1 2 3]) 20)))]
+    (is (= (rom/rom-hash (rom 0)) (rom/rom-hash (rom 128))))
+    (is (= (rom/rom-hash (rom 0)) (sha1 (bytes/slice (rom 0) 16))))
+    ;; an NES 2.0 header might mean the file really is bigger
+    (is (not= (rom/rom-hash (rom 0 8)) (rom/rom-hash (rom 128 8))))))

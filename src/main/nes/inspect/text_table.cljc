@@ -95,7 +95,8 @@
   [rom name])
 
 (defn tables-for
-  "The text tables registered for `rom` ({:sha1 ... :name ...})."
+  "The text tables registered for `rom` ({:sha1 ... :name ...}), or for the
+  game it's to be treated as (see nes.inspect.lens/matches?)."
   [rom]
-  (vec (sort-by :name (filter #(or (= (:rom %) (:sha1 rom)) (= (:rom %) (:name rom)))
+  (vec (sort-by :name (filter #(contains? (set (remove nil? [(:sha1 rom) (:name rom) (:treat-as rom)])) (:rom %))
                               (vals @registry)))))

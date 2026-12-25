@@ -100,6 +100,7 @@
    [:frame-counter [:u8 0x002D]]
    [:text-on-screen [:screen-text letters]]])
 
+(lens/game! sha1 "Metroid (USA)")
 (lens/register! {:rom sha1 :name "Samus" :fields samus
                  :doc "Energy, missiles, where Samus is and what she's doing. The energy to edit is in tenths: 990 is 99, and 1990 is that and a full tank."})
 (lens/register! {:rom sha1 :name "Gear" :fields gear

@@ -35,8 +35,15 @@
             [nes.inspect.text-table :as text-table]))
 
 (def sha1
-  "The Legend of Zelda (USA), without its header. See nes.rom/rom-hash."
+  "The Legend of Zelda (USA) (Rev 1), without its header. See
+  nes.rom/rom-hash. The lenses were made with this version."
   "be2f5dc8c5ba8ec1a344a71f9fb204750af24fe7")
+
+(def first-version-sha1
+  "The Legend of Zelda (USA), without its header. It gets only the lenses
+  that read RAM: things may be in other places in the cartridge, and the
+  lenses that read it haven't been checked on this version."
+  "a12d74c73a0481599a5d832361d168f4737bbcf6")
 
 (defn- byte-at [s addr] (snapshot/cpu-byte s addr))
 
@@ -289,14 +296,16 @@
 
 ;; ---------------------------------------------------------------------------
 
-(lens/register! {:rom sha1 :name "Link" :fields link
-                 :doc "Hearts, money, where Link is and which way he's facing."})
-(lens/register! {:rom sha1 :name "Inventory" :fields inventory
-                 :doc "Everything Link has collected. Tick a box to give him something."})
-(lens/register! {:rom sha1 :name "Screen" :fields screen
-                 :doc "This screen: the enemies on it, and its text."})
-(lens/register! {:rom sha1 :name "Save files" :fields save-files
-                 :doc "The three save files as the file select screen shows them. Names use the game's font."})
+(doseq [[rom title] {sha1 "The Legend of Zelda (USA) (Rev 1)", first-version-sha1 "The Legend of Zelda (USA)"}]
+  (lens/game! rom title)
+  (lens/register! {:rom rom :name "Link" :fields link
+                   :doc "Hearts, money, where Link is and which way he's facing."})
+  (lens/register! {:rom rom :name "Inventory" :fields inventory
+                   :doc "Everything Link has collected. Tick a box to give him something."})
+  (lens/register! {:rom rom :name "Screen" :fields screen
+                   :doc "This screen: the enemies on it, and its text."})
+  (lens/register! {:rom rom :name "Save files" :fields save-files
+                   :doc "The three save files as the file select screen shows them. Names use the game's font."}))
 (lens/register! {:rom sha1 :name "Weapon power" :fields weapons
                  :doc "Damage each weapon does, from the cartridge (16 = one heart's worth on a basic enemy). Change one and the game changes."})
 (lens/register! {:rom sha1 :name "Shops" :fields shop-prices

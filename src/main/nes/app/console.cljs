@@ -451,7 +451,10 @@
   user's choice as usual."
   [which]
   (when-let [{:keys [name bytes]} @last-rom]
-    (load-bytes! name bytes :on which)))
+    (let [about (select-keys (:rom @db) [:archive :archive-roms :archive-entry :names :treat-as])]
+      (load-bytes! name bytes :on which)
+      ;; what we knew about it that isn't in the file
+      (when (:rom @db) (swap! db update :rom merge about)))))
 
 (defn use-machine!
   "The user's choice: run games on :jsnes or :nes-cljs from now on, and

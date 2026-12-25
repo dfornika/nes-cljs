@@ -248,6 +248,7 @@
 
 ;; ---------------------------------------------------------------------------
 
+(lens/game! sha1 "Mega Man 2 (USA)")
 (lens/register! {:rom sha1 :name "Mega Man" :fields mega-man
                  :doc "Health, lives, the weapon in use, where he is and what he's standing on."})
 (lens/register! {:rom sha1 :name "Arsenal" :fields arsenal

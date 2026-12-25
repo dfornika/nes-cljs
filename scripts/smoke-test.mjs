@@ -206,6 +206,40 @@ try {
     check(true, `Star Run: running right moves the camera (x ${moved})`);
   });
 
+  await step('lenses for zipped games, and other versions', async () => {
+    // The zip here is stored, not compressed: the format's plainest kind.
+    const zip = (name, data) => {
+      const n = Buffer.from(name), local = Buffer.alloc(30), dir = Buffer.alloc(46), end = Buffer.alloc(22);
+      local.writeUInt32LE(0x04034b50, 0); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22);
+      local.writeUInt16LE(n.length, 26);
+      dir.writeUInt32LE(0x02014b50, 0); dir.writeUInt32LE(data.length, 20); dir.writeUInt32LE(data.length, 24);
+      dir.writeUInt16LE(n.length, 28);
+      end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
+      end.writeUInt32LE(46 + n.length, 12); end.writeUInt32LE(30 + n.length + data.length, 16);
+      return Buffer.concat([local, n, data, dir, n, end]);
+    };
+    const open = (name, buffer) => page.locator('input[type=file]').first()
+      .setInputFiles([{name, mimeType: 'application/octet-stream', buffer}]);
+    const croom = fs.readFileSync(path.join(siteDir, 'roms/croom/croom.nes'));
+    await page.click('button:text-is("Lens")');
+    // with something extra on the end, as some files have
+    await open('one.zip', zip('zipped.nes', Buffer.concat([croom, Buffer.alloc(128)])));
+    await page.waitForSelector('.rom-name:has-text("zipped")');
+    await page.waitForSelector('button:text-is("Board")');
+    check(true, 'a zipped game gets its lenses');
+    // one byte of its tiles different: a version we don't know
+    const other = Buffer.from(croom);
+    other[other.length - 1] ^= 1;
+    await open('two.zip', zip('other.nes', other));
+    await page.waitForSelector('.rom-name:has-text("other")');
+    await page.waitForSelector('text=/no lens of its own/');
+    check(await page.locator('button:text-is("Board")').count() === 0, "a version we don't know doesn't");
+    await page.selectOption('select.treat-as', {label: 'Concentration Room'});
+    await page.click('button:text-is("Board")');
+    await page.waitForSelector('text=/These lenses are for/');
+    check(true, 'unless you say what it is');
+  });
+
   // Which emulator the game is running on, from the CPU tab
   const machine = async (p = page) => {
     await p.click('button:text-is("CPU")');

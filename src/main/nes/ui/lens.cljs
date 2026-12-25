@@ -101,7 +101,13 @@
                       (swap! db assoc :inspector-tab :memory))}
       (hex addr 4)]
      (when (and (seq args) (not (#{:enum :bits :text} type)))
-       [:span {:style muted} " " (pr-str (if (= type :struct) (vec (take-nth 2 (first args))) (first args)))])
+       [:span {:style muted} " "
+        (if (= type :struct)
+          ;; (a long list of names would push the values off the screen,
+          ;; and they're shown with the values anyway)
+          (let [names (vec (take-nth 2 (first args)))]
+            (if (> (count names) 3) (str "×" (count names)) (pr-str names)))
+          (pr-str (first args)))])
      " " [stop-on-write-button addr]]))
 
 ;; ---------------------------------------------------------------------------
@@ -232,13 +238,35 @@
    :score  [:digits 0x07DD 6]
    :player [:struct 0x0086 [:x :u8 :y :u8]]})")
 
-(defn- no-lens []
+(defn- borrow
+  "For a ROM we don't recognise: use the lenses of a game we do."
+  []
+  [:p
+   "If this is a different version of one of these games, its lenses may still fit: "
+   [:select {:class "treat-as" :value ""
+             :on-change #(swap! db assoc-in [:rom :treat-as] (.. % -target -value))}
+    [:option {:value ""} "Use the lenses for..."]
+    (for [{:keys [sha1 title]} (lens/known-games)]
+      ^{:key sha1} [:option {:value sha1} title])]])
+
+(defn- borrowed
+  "Above lenses that are for another version."
+  [{:keys [treat-as]}]
+  [:p {:style (merge muted {:font-size "13px" :margin "0 0 8px"})}
+   "These lenses are for " [:b (some #(when (= treat-as (:sha1 %)) (:title %)) (lens/known-games))]
+   ", and this file is something else, so some may be wrong. "
+   [:button {:on-click #(swap! db update :rom dissoc :treat-as)} "Stop using them"]])
+
+(defn- no-lens [{:keys [sha1]}]
   [:div {:style {:font-size "14px" :background "#f6f8fa" :border "1px solid #d0d7de"
                  :border-radius "6px" :padding "8px 12px" :margin-bottom "12px"}}
    [:p {:style {:margin-top 0}}
     "This game has no lens of its own yet. "
     "A lens names the bytes where a game keeps its state, so you can see "
     "\"lives: 3\" instead of \"$075A = $03\"."]
+   [:p "Games are recognised by their contents, not the file's name, and this file's (its SHA-1 is "
+    [:code {:style {:word-break "break-all"}} sha1] ") aren't ones we know."]
+   [borrow]
    [:p "Find the addresses from the REPL with " [:code "snap"] ", "
     [:code "diff"] " and " [:code "search"] " (see " [:code "nes.repl"] "), then try a lens out:"]
    [:pre {:style {:background "white" :padding "8px" :font-size "12px" :margin "0 0 8px"}} example]
@@ -267,6 +295,7 @@
                :title (case matched-by
                         :sha1 "For this game (matched by its SHA-1)"
                         :file-name "For this game (matched by file name)"
+                        :borrowed "For another version of this game"
                         :any "For every game")
                :style {:border-radius "12px" :padding "2px 12px" :cursor "pointer"
                        :border (if on? "1px solid #0969da" "1px solid #d0d7de")
@@ -281,7 +310,7 @@
   (and (sequential? v) (seq v) (every? map? v)))
 
 (defn- fields-table [fields values changed]
-  [:table {:style {:border-collapse "collapse" :font-size "14px" :width "100%"}}
+  [:table {:class "lens-fields" :style {:border-collapse "collapse" :font-size "14px" :width "100%"}}
    [:tbody
     (for [[k spec] fields
           :let [v (get values k)
@@ -320,7 +349,8 @@
             values (lens/interpret fields s)
             changed (track-changes tick name values)]
         [:div
-         (when-not own? [no-lens])
+         (when-not own? [no-lens rom])
+         (when (some #(= :borrowed (:matched-by %)) lenses) [borrowed rom])
          [:div {:style {:display "flex" :justify-content "space-between" :align-items "flex-start"
                         :gap "12px" :flex-wrap "wrap"}}
           [picker lenses name]
