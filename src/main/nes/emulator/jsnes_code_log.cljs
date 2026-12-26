@@ -6,7 +6,10 @@
   and sort each read:
 
   - a read at PC+1 (jsnes keeps PC one behind) is fetching an opcode: an
-    instruction starts here, and its operand bytes follow
+    instruction starts here, and its operand bytes follow. Unless it came
+    through one of the CPU's `load` methods (`loading`): then it's a dummy
+    read, as after a branch that's taken or an RTS, and the instruction
+    there may never run
   - reads of those next few bytes are the operands: code too (jsnes has
     already moved PC on by then, so we remember where the instruction
     started)
@@ -41,6 +44,7 @@
        :opEnd 0          ; CPU address just past its operands
        :pending 0        ; 1 after JMP (ind), 2 after RTS: is the next opcode a jump target?
        :nmiDepth 0
+       :loading false    ; is one of the CPU's load methods running? (nes.emulator.jsnes-monitor sets it)
        :frames 0})
 
 (defn find-windows!
@@ -147,9 +151,11 @@
         (let [window-bits (bit-shift-left (bit-shift-right (- addr 0x8000) 13) 2)
               pc1 (bit-and (inc (.-REG_PC cpu)) 0xFFFF)]
           (cond
-            (= addr pc1) (opcode-fetch! log cpu addr value off window-bits)
+            (and (= addr pc1) (not (.-loading log)))
+            (opcode-fetch! log cpu addr value off window-bits)
             (and (< (.-opStart log) addr) (< addr (.-opEnd log)))
             (mark! (.-flags log) off (bit-or cl/flag-code window-bits))
+            (= addr pc1) nil              ; a dummy read
             :else
             (mark! (.-flags log) off (bit-or cl/flag-data window-bits))))))))
 

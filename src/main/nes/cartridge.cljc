@@ -25,6 +25,9 @@
 (defprotocol Cartridge
   (cpu-read [cart addr] "The byte the CPU reads at `addr` ($4020-$FFFF), or nil if nothing answers.")
   (cpu-write! [cart addr value] "The CPU writes `value` to `addr` ($4020-$FFFF).")
+  (prg-offset [cart addr]
+    "Where in the program ROM the byte at `addr` ($8000-$FFFF) is, with the
+    banks as they are now.")
   (prg [cart] "The program ROM, as a byte array (for changing it from outside).")
   (chr [cart] "The tile ROM or RAM, as a byte array."))
 
@@ -33,11 +36,12 @@
 ;; CHR ROM. Some boards have 8 KB of RAM at $6000, so it's here too.
 (deftype Nrom [prg-rom prg-ram chr-mem video]
   Cartridge
-  (cpu-read [_ addr]
+  (cpu-read [this addr]
     (cond
-      (>= addr 0x8000) (bytes/at prg-rom (bit-and (- addr 0x8000) (dec (bytes/size prg-rom))))
+      (>= addr 0x8000) (bytes/at prg-rom (prg-offset this addr))
       (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
       :else nil))
+  (prg-offset [_ addr] (bit-and (- addr 0x8000) (dec (bytes/size prg-rom))))
   (cpu-write! [_ addr value]
     (when (<= 0x6000 addr 0x7FFF) (bytes/put! prg-ram (- addr 0x6000) value)))
   (prg [_] prg-rom)
@@ -60,13 +64,16 @@
 ;; leaves bus conflicts out, so this does too.)
 (deftype Uxrom [prg-rom prg-ram chr-mem video ^:mutable ^:unsynchronized-mutable bank]
   Cartridge
-  (cpu-read [_ addr]
+  (cpu-read [this addr]
+    (cond
+      (>= addr 0x8000) (bytes/at prg-rom (prg-offset this addr))
+      (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
+      :else nil))
+  (prg-offset [_ addr]
     (let [banks (quot (bytes/size prg-rom) 0x4000)]
-      (cond
-        (>= addr 0xC000) (bytes/at prg-rom (+ (* (dec banks) 0x4000) (- addr 0xC000)))
-        (>= addr 0x8000) (bytes/at prg-rom (+ (* (mod bank banks) 0x4000) (- addr 0x8000)))
-        (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
-        :else nil)))
+      (if (>= addr 0xC000)
+        (+ (* (dec banks) 0x4000) (- addr 0xC000))
+        (+ (* (mod bank banks) 0x4000) (- addr 0x8000)))))
   (cpu-write! [_ addr value]
     (cond
       (>= addr 0x8000) (set! bank value)
@@ -89,11 +96,12 @@
 ;; so this does too.)
 (deftype Cnrom [prg-rom prg-ram chr-rom video ^:mutable ^:unsynchronized-mutable bank]
   Cartridge
-  (cpu-read [_ addr]
+  (cpu-read [this addr]
     (cond
-      (>= addr 0x8000) (bytes/at prg-rom (bit-and (- addr 0x8000) (dec (bytes/size prg-rom))))
+      (>= addr 0x8000) (bytes/at prg-rom (prg-offset this addr))
       (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
       :else nil))
+  (prg-offset [_ addr] (bit-and (- addr 0x8000) (dec (bytes/size prg-rom))))
   (cpu-write! [_ addr value]
     (cond
       (>= addr 0x8000) (set! bank value)
@@ -185,21 +193,22 @@
                ^:mutable ^:unsynchronized-mutable prg-bank
                ^:mutable ^:unsynchronized-mutable mirrors]  ; from control, as a keyword
   Cartridge
-  (cpu-read [_ addr]
+  (cpu-read [this addr]
     (cond
-      (>= addr 0x8000)
-      (let [banks (quot (bytes/size prg-rom) 0x4000)
-            ;; which 256 KB half, on a 512 KB cartridge
-            base (if (> banks 16) (bit-and chr0 0x10) 0)
-            b (bit-and prg-bank 0x0F)
-            high? (>= addr 0xC000)
-            bank (case (bit-and (bit-shift-right control 2) 3)
-                   (0 1) (+ (bit-and b 0x0E) (if high? 1 0))
-                   2 (if high? b 0)
-                   3 (if high? 0x0F b))]
-        (bytes/at prg-rom (+ (* (mod (+ base bank) banks) 0x4000) (bit-and addr 0x3FFF))))
+      (>= addr 0x8000) (bytes/at prg-rom (prg-offset this addr))
       (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
       :else nil))
+  (prg-offset [_ addr]
+    (let [banks (quot (bytes/size prg-rom) 0x4000)
+          ;; which 256 KB half, on a 512 KB cartridge
+          base (if (> banks 16) (bit-and chr0 0x10) 0)
+          b (bit-and prg-bank 0x0F)
+          high? (>= addr 0xC000)
+          bank (case (bit-and (bit-shift-right control 2) 3)
+                 (0 1) (+ (bit-and b 0x0E) (if high? 1 0))
+                 2 (if high? b 0)
+                 3 (if high? 0x0F b))]
+      (+ (* (mod (+ base bank) banks) 0x4000) (bit-and addr 0x3FFF))))
   (cpu-write! [this addr value]
     (cond
       (>= addr 0x8000)
@@ -338,21 +347,22 @@
                ^:mutable ^:unsynchronized-mutable low-since  ; when A12 went low
                ^:mutable ^:unsynchronized-mutable clock]     ; nil, or a function
   Cartridge
-  (cpu-read [_ addr]
+  (cpu-read [this addr]
     (cond
-      (>= addr 0x8000)
-      (let [n (quot (bytes/size prg-rom) 0x2000)
-            slot (bit-and (bit-shift-right addr 13) 3)      ; 0-3: $8000 $A000 $C000 $E000
-            ;; program mode 1 swaps $8000 and $C000
-            slot (if (and (bit-test select 6) (even? slot)) (bit-xor slot 2) slot)
-            bank (case slot
-                   0 (bytes/at banks 6)
-                   1 (bytes/at banks 7)
-                   2 (- n 2)
-                   3 (- n 1))]
-        (bytes/at prg-rom (+ (* (mod bank n) 0x2000) (bit-and addr 0x1FFF))))
+      (>= addr 0x8000) (bytes/at prg-rom (prg-offset this addr))
       (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
       :else nil))
+  (prg-offset [_ addr]
+    (let [n (quot (bytes/size prg-rom) 0x2000)
+          slot (bit-and (bit-shift-right addr 13) 3)        ; 0-3: $8000 $A000 $C000 $E000
+          ;; program mode 1 swaps $8000 and $C000
+          slot (if (and (bit-test select 6) (even? slot)) (bit-xor slot 2) slot)
+          bank (case slot
+                 0 (bytes/at banks 6)
+                 1 (bytes/at banks 7)
+                 2 (- n 2)
+                 3 (- n 1))]
+      (+ (* (mod bank n) 0x2000) (bit-and addr 0x1FFF))))
   (cpu-write! [_ addr value]
     (cond
       (>= addr 0x8000)

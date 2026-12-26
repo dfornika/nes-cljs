@@ -538,7 +538,7 @@ try {
   await step('code log', async () => {
     // Record some play, then follow the code: routines turn up.
     await page.click('button:text-is("Code")');
-    await page.click('button:text-is("Run it on jsnes and record")');
+    await page.click('button:text-is("● Record")');
     await until(async () => {
       const t = await page.locator('text=/frames recorded/').textContent();
       return parseInt(t) > 60;
@@ -552,8 +552,10 @@ try {
 
   await step('ClojureScript CPU', async () => {
     // Swap in NES.cljs's own 6502: the game keeps running, and a short
-    // run with each CPU gives identical pictures and RAM.
+    // run with each CPU gives identical pictures and RAM. (The choice of
+    // CPU is for games running on jsnes.)
     await page.click('button:text-is("CPU")');
+    await page.click('input[name="machine"][value="jsnes"]');
     await page.click('text=NES.cljs\'s own 6502');
     const f0 = await frame();
     await until(async () => (await frame()) > f0 + 30);

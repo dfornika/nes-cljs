@@ -129,8 +129,10 @@ played. So combine them.
   code vs data per PRG ROM byte, instruction starts, `JSR` targets with call counts, jump-table
   targets, NMI vs main loop; a map of the ROM; download in FCEUX's .cdl format
 - [ ] **Code/data logger follow-ups** – remember logs per ROM (they're lost on reload); CHR ROM
-  (which tiles get drawn); indirect data reads (`LDA ($nn),Y`); IRQ handlers; check the .cdl
-  file in FCEUX itself
+  (which tiles get drawn); IRQ handlers marked as such; check the .cdl file in FCEUX itself.
+  (Indirect data reads and sound samples are recorded on our own console, 2026-12-25. The jsnes
+  recorder took dummy reads after branches and RTS for instructions until then, so call counts
+  and .cdl files from before are too generous)
 - [ ] **Routine discovery** – a pure function: logged entry points plus static traversal from
   them (and from the vectors) into a list of routines with their extent, calls and callers
 - [ ] **Routine metadata** – RAM read and written (static and observed); hardware touched,
@@ -226,8 +228,7 @@ played. So combine them.
     second in the browser at first; 60 since 2026-12-13 (see "Speed" below). Two more jsnes differences found on the way: it never skips
     the odd frame's dot, and its $3000-$3EFF ignores the cartridge's mirroring
   - [ ] **Step 4 follow-ups** – our games' headless tests (`nes.cpu.harness`) on the real console,
-    so their NMI budgets are measured rather than estimated; the bus monitor and code/data log
-    for our console; remembering the emulator choice between visits
+    so their NMI budgets are measured rather than estimated
   - [x] **Step 5: compare with jsnes in the app** – the CPU tab's "Check against jsnes as you
     play": jsnes runs beside our console with the same buttons, RAM and pictures are compared
     every frame (`nes.inspect.compare`), and the game pauses at the first difference with both pictures,
@@ -312,8 +313,9 @@ played. So combine them.
 - [x] **Our console is the default** (2026-12-24). jsnes runs cartridges ours can't (mappers past
   4), and is offered when a device can't keep up (`nes.app.pace`). In Chromium slowed 4x, ours gets
   about 40 fps and jsnes 60
-  - [ ] So that jsnes isn't needed for them: our console's own bus monitor (the Schematic's live
-    traffic) and code/data log (the Code tab)
+  - [x] So that jsnes isn't needed for them: our console's own bus monitor (the Schematic's live
+    traffic) and code/data log (the Code tab, `nes.code-recorder`), both 2026-12-25. Every tab works
+    on our console now; jsnes is for other mappers, slow devices, and comparing with
 - [ ] **An enhanced mode** – after our own PPU: options for any ROM (no sprite limit,
   overclocking without changing what's on screen, other master palettes), then a "meta-NES
   mapper" (per-tile palettes, a multiplier, more sprites, extra sound), and perhaps one day a
