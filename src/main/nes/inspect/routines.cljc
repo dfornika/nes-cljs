@@ -100,7 +100,7 @@
   "Did the log see this byte read as data, and never run?"
   [{:keys [flags]} off]
   (and flags (let [f (bytes/at flags off)] (and (pos? (bit-and f cl/flag-data))
-                                            (zero? (bit-and f cl/flag-code))))))
+                                                (zero? (bit-and f cl/flag-code))))))
 
 (def ^:private stops #{:rts :rti :brk})
 
@@ -248,7 +248,8 @@
     :ran?         whether the log saw it run
     :size :instructions :exits (RTS/RTI/BRK count)
     :calls        PRG offsets of subroutines it calls
-    :unresolved   CPU addresses it calls or jumps to in banks we can't know
+    :unresolved   CPU addresses it calls or jumps to in banks we can't know,
+                  or where there's no code
     :callers      PRG offsets of routines that call it
     :tail-calls   routines it ends by jumping to
     :reads :writes  addresses it names (RAM folded to $0000-$07FF)
@@ -264,11 +265,14 @@
         seeds (concat (for [[k [off r]] vecs] [off r k])
                       (logged-starts ctx))
         {:keys [instructions entries]} (explore ctx seeds)
-        ;; branch/jump targets resolved once, for walking bodies
+        ;; Branch/jump targets resolved once, for walking bodies. A target
+        ;; where we found no code (data decoded as a JSR, or bytes the log
+        ;; saw read as data) isn't a routine, so it stays unresolved.
+        code-at (fn [off] (when (contains? instructions off) off))
         instructions (into {} (for [[off {:keys [region] :as ins}] instructions
                                     :let [t (jump-target ins)]]
-                                [off (cond-> ins t (assoc :target-offset (resolve-target ctx off region t)))]))
-        entry? (set (keys entries))
+                                [off (cond-> ins t (assoc :target-offset (code-at (resolve-target ctx off region t))))]))
+        entry? (set (filter code-at (keys entries)))
         bodies (into {} (for [e entry?] [e (body instructions entry? e)]))
         calls-of (fn [{body-ins :instructions}]
                    (let [jsrs (keep #(let [i (instructions %)] (when (= :jsr (:mnemonic i)) i)) body-ins)]

@@ -63,6 +63,16 @@
     (is (= 1 (bytes/at (:code result) 0x51)) "code map includes found code")
     (is (zero? (bytes/at (:code result) 0x60)))))
 
+(deftest calls-to-where-there-is-no-code
+  (let [prg (program)]
+    ;; reset: JSR $C060 / JMP $C003, and $C060 holds $02, which jams the CPU
+    (bytes/copy-into! prg (bytes/from [0x20 0x60 0xC0]) 0)
+    (bytes/put! prg 0x60 0x02)
+    (let [rs (by-offset (routines/find-routines prg 0 nil 16))]
+      (is (= #{0x00 0x30 0x40} (set (keys rs))) "nothing at $C060")
+      (is (= #{} (:calls (rs 0x00))))
+      (is (= #{0xC060} (:unresolved (rs 0x00)))))))
+
 (deftest fixed-regions
   (testing "small games: everything is fixed"
     (is (= {0 0 1 0} (routines/fixed-regions 16384 16384 nil))))
