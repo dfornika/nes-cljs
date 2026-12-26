@@ -312,11 +312,14 @@
     :else (cart/cpu-read cart addr)))
 
 (defn- access!
-  "What reading CPU address `addr` gives, and does."
+  "What reading CPU address `addr` gives, and does. (RAM and the cartridge
+  come first, as they're nearly every read.)"
   [^Machine m ^js s addr]
-  (let [cart (.-cart m)]
+  (let [^not-native cart (.-cart m)]
     (cond
       (< addr 0x2000) (bytes/at (.-ram m) (bit-and addr 0x7FF))
+      (>= addr 0x4020) (let [v (cart/cpu-read cart addr)]
+                         (if (nil? v) (.-dataBus s) v))
       (< addr 0x4000) (let [_ (catch-up! m s)
                             _ (ppudata-next! m s addr)
                             v (ppu/cpu-read! (.-ppu m) cart addr)]
@@ -327,8 +330,7 @@
       (== addr 0x4017) (read-pad! s 2)
       ;; bit 5 isn't connected to anything: it's what was on the bus
       (== addr 0x4015) (bit-or (apu/read-status! (.-apu m)) (bit-and (.-dataBus s) 0x20))
-      (< addr 0x4020) (.-dataBus s)
-      :else (or (cart/cpu-read cart addr) (.-dataBus s)))))
+      :else (.-dataBus s))))
 
 (declare hold!)
 

@@ -209,15 +209,27 @@
   OAM, and when the overflow flag goes up (see nes.ppu.sprite-search). The
   search takes dots 65-256 on a real PPU; this does it at dot 65, and the
   flag goes up on its dot."
-  [ppu line]
-  (let [oam (:oam ppu), secondary (:secondary ppu)
-        {:keys [found overflow-dot]} (sprite-search/search oam line (sprite-height ppu))]
+  [^PPU ppu line]
+  (let [oam (.-oam ppu), secondary (.-secondary ppu)
+        height (sprite-height ppu)]
     (bytes/fill! secondary 0xFF)
-    (doseq [[slot n] (map-indexed vector found)]
-      (dotimes [k 4] (bytes/put! secondary (+ (* 4 slot) k) (bytes/at oam (+ (* 4 n) k)))))
-    (c! ppu FOUND (count found))
-    (c! ppu FOUND-0 (if (= 0 (first found)) 1 0))
-    (c! ppu OVERFLOW-DOT (or overflow-dot never))))
+    (c! ppu FOUND-0 (if (sprite-search/on-line? line (bytes/at oam 0) height) 1 0))
+    (loop [n 0, found 0]
+      (cond
+        (== found 8)
+        (do (c! ppu FOUND 8)
+            ;; only now can there be an overflow
+            (c! ppu OVERFLOW-DOT (or (:overflow-dot (sprite-search/search oam line height)) never)))
+
+        (== n 64)
+        (do (c! ppu FOUND found)
+            (c! ppu OVERFLOW-DOT never))
+
+        (sprite-search/on-line? line (bytes/at oam (* 4 n)) height)
+        (do (dotimes [k 4] (bytes/put! secondary (+ (* 4 found) k) (bytes/at oam (+ (* 4 n) k))))
+            (recur (inc n) (inc found)))
+
+        :else (recur (inc n) found)))))
 
 (defn- fetch-sprite!
   "Fetch sprite unit `k`'s row of pixels for the next line. A unit with no
@@ -278,6 +290,15 @@
             (if (pos? color) (+ (* k 8) color) (recur (inc k))))
           (recur (inc k))))
       -1)))
+
+(defn- sprite-near?
+  "Is any sprite unit's sprite in the 8 pixels from `left`, even partly?"
+  [core units left]
+  (loop [k 0]
+    (if (< k (bytes/word-at core UNITS))
+      (or (< -8 (- (bytes/at units (* 4 k)) left) 8)
+          (recur (inc k)))
+      false)))
 
 (defn- background-palette
   "The palette (0-3) of the background pixel at `bit` of the shift registers."
@@ -406,8 +427,9 @@
 (defn- fetch-tile!
   "Fetch the tile v points to, and move v on: the four fetches of the 8 dots
   from `dot`. DOT is set for each, as a cartridge watching the address
-  lines may ask what time it is (see `clock`)."
-  [core regs mem dot]
+  lines may ask what time it is (see `clock`). (`^not-native`: see
+  nes.cpu.core/Bus.)"
+  [core regs #?(:cljs ^not-native mem :clj mem) dot]
   (let [v (bytes/word-at regs r/V)
         _ (bytes/put-word! core DOT (+ dot 1))
         nt (memory/video-read mem (bit-or 0x2000 (bit-and v 0x0FFF)))
@@ -442,13 +464,16 @@
     (shift! core)
     (reload! core))
   (let [mask (bytes/word-at regs r/MASK)
-        units (.-units ppu), picture (.-picture ppu)
+        units (.-units ppu), picture (.-picture ppu), palette (.-palette ppu)
+        ;; as in `shown`. (`mix` never gives a palette entry that repeats another.)
+        emphasis (bit-shift-left (bit-shift-right mask 5) 6)
+        visible (if (bit-test mask 0) 0x30 0x3F)
         bg-lo (bytes/word-at core BG-LO), bg-hi (bytes/word-at core BG-HI)
         at-lo (bytes/word-at core AT-LO), at-hi (bytes/word-at core AT-HI)
         left (dec dot)
         first-bit (- 15 (bytes/word-at regs r/X))
         background? (and (bit-test mask 3) (or (bit-test mask 1) (>= left 8)))
-        sprites? (and (bit-test mask 4) (or (bit-test mask 2) (>= left 8)) (pos? (bytes/word-at core UNITS)))
+        sprites? (and (bit-test mask 4) (or (bit-test mask 2) (>= left 8)) (sprite-near? core units left))
         out (+ (* line width) left)]
     ;; The shift registers would move along a bit each dot. Reading a bit
     ;; further along each time is the same.
@@ -462,7 +487,9 @@
                    0)
               found (if sprites? (sprite-at core units x) -1)]
           (bytes/put-word! picture (+ out i)
-                           (shown ppu mask (mix core regs units x bg (background-palette at-lo at-hi bit) found))))
+                           (bit-or emphasis
+                                   (bit-and visible
+                                            (bytes/at palette (mix core regs units x bg (background-palette at-lo at-hi bit) found))))))
         (recur (inc i))))
     (bytes/put-word! core BG-LO (bit-and (bit-shift-left bg-lo 7) 0xFFFF))
     (bytes/put-word! core BG-HI (bit-and (bit-shift-left bg-hi 7) 0xFFFF))

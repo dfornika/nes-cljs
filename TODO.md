@@ -192,11 +192,11 @@ played. So combine them.
   timing rules; jsnes now runs nothing but the 12 opcodes that jam the CPU
 - [x] **Unofficial opcodes** – all 93, in the opcode table (`*` in the disassembly), the
   Instructions tab and `nes.cpu.core`; nestest's whole log (8,991 lines) matches
-- [ ] **Faster core** – the step function allocates closures per instruction; whole frames
-  run 1.0–1.2× jsnes's time now
+- [x] **Faster core**
   - [x] 2026-12-13: numeric `==` instead of `=`/`contains?` on its paths: nestest 2.4 → 1.3 ms
     (`npm run bench:cpu`), jsnes with our CPU 194 → about 230 fps
-  - [ ] The closures and volatiles (`index`, `rmw!`, `cross` ...) are still made per instruction
+  - [x] 2026-12-25: no closures or volatiles made per instruction, and the instruction picked by
+    number (`nes.cpu.mnemonics`), not by comparing names: 10-15% off a whole frame
 - [ ] **A ClojureScript PPU**, then a whole console behind the `Emulator` protocol. A plan,
   step by step, in `docs/ppu_plan.md`: portable `.cljc`, by the dot, with a whole-frame
   renderer as its test oracle; first milestone, our own games running on our own console
@@ -303,8 +303,12 @@ played. So combine them.
 - [x] **Speed: the PPU runs late** (2026-12-24) – the console lets the PPU fall behind and
   catch up a tile or a line at a time, just before anything could notice (`nes.machine`,
   `nes.ppu.core/run-dots!`). About 10 → 5 ms a frame, with every frame's state unchanged
-  - [ ] What's left, from a profile: the CPU and its bus about half, the PPU's tiles a quarter;
-    `find-sprites!` makes a lot of garbage for what it does
+- [x] **Speed: another third** (2026-12-25) – about 5.0 → 3.2 ms a frame (Star Run), 6.4 → 3.9
+  (Concentration Room), with every frame, sound sample and register unchanged. The CPU (see
+  "Faster core"); the sound chip mixes only when a level changes; `find-sprites!` makes no
+  garbage; nametable starts worked out once; sprites looked for only near a tile that has one.
+  In Chromium slowed 4x, 59 screen refreshes a second (was 11)
+  - [ ] What's left is spread thin. The live Schematic still slows a 4x-slowed browser a lot
 - [x] **Our console is the default** (2026-12-24). jsnes runs cartridges ours can't (mappers past
   4), and is offered when a device can't keep up (`nes.app.pace`). In Chromium slowed 4x, ours gets
   about 40 fps and jsnes 60

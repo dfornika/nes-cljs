@@ -54,21 +54,34 @@
       :single-screen-b (bit-or within 0x400)
       :four-screen   (bit-or within (bit-shift-left table 10)))))
 
+(defn- nametable-starts
+  "Where each of the four nametables begins in nametable RAM."
+  [mirroring]
+  (let [starts (bytes/make-words 4)]
+    (dotimes [n 4]
+      (bytes/put-word! starts n (nametable-offset mirroring (+ 0x2000 (* n 0x400)))))
+    starts))
+
 (defn nametable-ram-size
   "Bytes of nametable RAM needed for `mirroring`: 2 KB, or 4 KB with four screens."
   [mirroring]
   (if (= mirroring :four-screen) 4096 2048))
 
-(deftype FixedVideoMemory [chr chr-ram? mirroring nametables]
+;; `starts`: where each of the four nametables begins in nametable RAM. (Kept
+;; ready, as the PPU reads nametables about a million times a second.)
+(deftype FixedVideoMemory [chr chr-ram? starts nametables]
   VideoMemory
   (video-read [_ addr]
     (if (< addr 0x2000)
       (bytes/at chr addr)
-      (bytes/at nametables (nametable-offset mirroring addr))))
+      (bytes/at nametables (+ (bytes/word-at starts (bit-and (bit-shift-right addr 10) 3))
+                              (bit-and addr 0x3FF)))))
   (video-write! [_ addr value]
     (if (< addr 0x2000)
       (when chr-ram? (bytes/put! chr addr value))
-      (bytes/put! nametables (nametable-offset mirroring addr) value))))
+      (bytes/put! nametables (+ (bytes/word-at starts (bit-and (bit-shift-right addr 10) 3))
+                                (bit-and addr 0x3FF))
+                  value))))
 
 (defn video-memory
   "Video memory with the tiles and mirroring fixed (as on a mapper 0
@@ -80,5 +93,5 @@
   [{:keys [chr chr-ram? mirroring] :or {mirroring :horizontal}}]
   (->FixedVideoMemory (or chr (bytes/make 0x2000))
                       (if (some? chr-ram?) chr-ram? (nil? chr))
-                      mirroring
+                      (nametable-starts mirroring)
                       (bytes/make (nametable-ram-size mirroring))))

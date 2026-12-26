@@ -90,7 +90,8 @@
 (def ^:const MUTED 127)        ; a bit for each of `channel-ids`, 1 to leave it out
 (def ^:const RECORDING 128)    ; 1 to keep the channels' levels in `waves`
 (def ^:const WAVE-AT 129)      ; where in `waves` the next ones go
-(def ^:const state-size 130)
+(def ^:const LEVELS 130)       ; the channels' levels in the signal now, packed (see `mix!`)
+(def ^:const state-size 131)
 
 (def channel-ids "The five channels." [:pulse-1 :pulse-2 :triangle :noise :dmc])
 (def ^:const wave-size "How many samples of each channel `waves` holds: 43 ms." 2048)
@@ -157,18 +158,23 @@
       (and (< n 37281) (== 1 (bytes/word-at a FIVE-STEP))) (- 37281 n)
       :else 1)))
 
+(defn- sooner
+  "The smaller of two numbers of cycles. (`min` is a function call.)"
+  [a b]
+  (if (< a b) a b))
+
 (defn- cycles-until-due
   "How many cycles from now something will happen: 1 for the next one."
   [a]
   (if (pos? (+ (bytes/word-at a FRAME-RESET) (bytes/word-at a DMC-START)))
     1
     (-> (cycles-to-frame-step a)
-        (min (inc (quot (- cpu-hz 1 (bytes/word-at a PHASE)) (bytes/word-at a SAMPLE-HZ))))
-        (min (inc (bytes/word-at a (+ ch/PULSE-1 ch/TIMER))))
-        (min (inc (bytes/word-at a (+ ch/PULSE-2 ch/TIMER))))
-        (min (inc (bytes/word-at a (+ ch/TRIANGLE ch/TIMER))))
-        (min (inc (bytes/word-at a (+ ch/NOISE ch/TIMER))))
-        (min (inc (bytes/word-at a DMC-TIMER))))))
+        (sooner (inc (quot (- cpu-hz 1 (bytes/word-at a PHASE)) (bytes/word-at a SAMPLE-HZ))))
+        (sooner (inc (bytes/word-at a (+ ch/PULSE-1 ch/TIMER))))
+        (sooner (inc (bytes/word-at a (+ ch/PULSE-2 ch/TIMER))))
+        (sooner (inc (bytes/word-at a (+ ch/TRIANGLE ch/TIMER))))
+        (sooner (inc (bytes/word-at a (+ ch/NOISE ch/TIMER))))
+        (sooner (inc (bytes/word-at a DMC-TIMER))))))
 
 ;; ---------------------------------------------------------------------------
 ;; The mixer
@@ -202,16 +208,23 @@
     (bytes/put-double! signal COUNT (+ (bytes/double-at signal COUNT) n))
     (bytes/put-word! a HELD 0)))
 
-(defn- mix! [a signal]
-  (add-up! a signal)
+(defn- mix!
+  "A channel has moved on: work out the signal again, if that changed a
+  level. (Often it doesn't: a pulse's 8 steps are only two levels.)"
+  [a signal]
   (bytes/put-word! a CHANGED 0)
-  (let [muted (bytes/word-at a MUTED)]
-    (bytes/put-double! signal LEVEL
-                       (mix (if (bit-test muted 0) 0 (ch/pulse-level a ch/PULSE-1))
-                            (if (bit-test muted 1) 0 (ch/pulse-level a ch/PULSE-2))
-                            (if (bit-test muted 2) 0 (ch/triangle-level a))
-                            (if (bit-test muted 3) 0 (ch/noise-level a))
-                            (if (bit-test muted 4) 0 (bytes/word-at a DMC-LEVEL))))))
+  (let [muted (bytes/word-at a MUTED)
+        pulse-1 (if (bit-test muted 0) 0 (ch/pulse-level a ch/PULSE-1))
+        pulse-2 (if (bit-test muted 1) 0 (ch/pulse-level a ch/PULSE-2))
+        triangle (if (bit-test muted 2) 0 (ch/triangle-level a))
+        noise (if (bit-test muted 3) 0 (ch/noise-level a))
+        dmc (if (bit-test muted 4) 0 (bytes/word-at a DMC-LEVEL))
+        levels (bit-or pulse-1 (bit-shift-left pulse-2 4) (bit-shift-left triangle 8)
+                       (bit-shift-left noise 12) (bit-shift-left dmc 16))]
+    (when-not (== levels (bytes/word-at a LEVELS))
+      (bytes/put-word! a LEVELS levels)
+      (add-up! a signal)
+      (bytes/put-double! signal LEVEL (mix pulse-1 pulse-2 triangle noise dmc)))))
 
 (defn- keep-levels!
   "Add the channels' present levels to `waves`."

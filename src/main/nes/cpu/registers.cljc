@@ -31,6 +31,16 @@
   N V - B D I Z C, bit 7 first."
   {:a 0 :x 1 :y 2 :sp 3 :pc 4 :p 5})
 
+(def scratch
+  "Slots after the registers, for notes nes.cpu.core makes while it runs one
+  instruction. (They're here because a number in an array costs less than a
+  volatile! for each instruction.)
+
+    :crossed  1 if indexing crossed into another page
+    :base-hi  the high byte of the address before indexing
+    :extra    extra cycles, from a branch that was taken"
+  {:crossed 6 :base-hi 7 :extra 8})
+
 (def names
   "The registers, in slot order."
   [:a :x :y :sp :pc :p])
@@ -38,6 +48,7 @@
 #?(:clj
    (defn- slot [k]
      (or (index k)
+         (scratch k)
          (throw (ex-info (str "Not a register: " (pr-str k) " (one of " names ")") {:register k})))))
 
 #?(:clj
