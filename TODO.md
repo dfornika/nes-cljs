@@ -127,9 +127,11 @@ played. So combine them.
 
 - [x] **Code/data logger** – the Code tab (and `record-code!` / `code-summary` at the REPL):
   code vs data per PRG ROM byte, instruction starts, `JSR` targets with call counts, jump-table
-  targets, NMI vs main loop; a map of the ROM; download in FCEUX's .cdl format
+  targets, NMI vs main loop; a map of the ROM; download as a table of our own, or as FCEUX's or Mesen's .cdl
+  (`nes.code-log-files`)
 - [ ] **Code/data logger follow-ups** – remember logs per ROM (they're lost on reload); CHR ROM
-  (which tiles get drawn); IRQ handlers marked as such; check the .cdl file in FCEUX itself.
+  (which tiles get drawn); IRQ handlers marked as such; check the .cdl files in FCEUX and
+  Mesen themselves.
   (Indirect data reads and sound samples are recorded on our own console, 2026-12-25. The jsnes
   recorder took dummy reads after branches and RTS for instructions until then, so call counts
   and .cdl files from before are too generous)

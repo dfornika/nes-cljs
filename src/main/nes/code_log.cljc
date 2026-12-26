@@ -30,7 +30,9 @@
     bit 2  ran during the NMI handler (once a frame, in vertical blank)
     bit 3  ran outside it (the main loop)
 
-  `calls`, how many times a JSR went to each byte."
+  `calls`, how many times a JSR went to each byte.
+
+  nes.code-log-files saves one as a file."
   (:require [nes.bytes :as bytes]))
 
 (def flag-code 0x01)
@@ -100,11 +102,3 @@
      :instructions (count-where extra #(pos? (bit-and % extra-instruction)))
      :jump-targets (count-where flags #(pos? (bit-and % flag-indirect-code)))
      :routines routines}))
-
-(defn cdl-file
-  "The log as a .cdl file for FCEUX: the PRG ROM's flags, then one byte per
-  CHR ROM byte (left 0: CHR isn't recorded)."
-  [flags chr-size]
-  (let [out (bytes/make (+ (bytes/size flags) chr-size))]
-    (bytes/copy-into! out flags 0)
-    out))

@@ -27,10 +27,3 @@
     (is (= [{:prg-offset 0x4000 :offset 0x4010 :bank 1 :cpu-addr 0xC000
              :calls 6 :per-frame 2 :runs-in :main}]
            (:routines s)))))
-
-(deftest cdl-file
-  (let [{:keys [flags]} (example-log)
-        f (cl/cdl-file flags 8192)]
-    (is (= (+ 32768 8192) (bytes/size f)))
-    (is (= (bit-or cl/flag-code 8) (bytes/at f 0x4000)))
-    (is (zero? (bytes/at f 32768)))))

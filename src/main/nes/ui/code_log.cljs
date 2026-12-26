@@ -7,6 +7,7 @@
             [reagent.core :as r]
             [nes.ui.canvas :refer [pixel-canvas]]
             [nes.code-log :as cl]
+            [nes.code-log-files :as files]
             [nes.app.console :as console]
             [nes.app.breakpoints :as breaks]
             [nes.app.current :as current]
@@ -93,15 +94,51 @@
       [:span {:style {:width "10px" :height "10px" :background css :border "1px solid #8c959f"}}]
       label])])
 
-(defn- download! [{:keys [flags chr-size]}]
-  (let [bytes (cl/cdl-file flags chr-size)
-        name (-> (get-in @db [:rom :name] "game.nes") (.replace (js/RegExp. "\\.nes$" "i") ""))
-        url (js/URL.createObjectURL (js/Blob. #js [bytes] #js {:type "application/octet-stream"}))
+(defn- prg-rom
+  "The program ROM of the game that's loaded."
+  [log]
+  (when-let [e (current/emulator-instance)]
+    (let [^js file (emu/rom-file e)
+          header-size (or (:header-size log) 16)]
+      (.subarray file header-size (+ header-size (* 16384 (get-in @db [:rom :header :prg-banks])))))))
+
+(def ^:private downloads
+  "The files a log can be saved as (see nes.code-log-files)."
+  [{:label "Full log" :extension ".code-log.tsv"
+    :about "Everything recorded, as a table for a spreadsheet or your own programs: call counts, and what ran in the NMI handler, too."
+    :contents #(files/table % {:sha1 (get-in @db [:rom :sha1]) :mapper (get-in @db [:rom :header :mapper])})}
+   {:label "For FCEUX" :extension ".fceux.cdl"
+    :about "Its .cdl format. Has where in CPU memory each byte was, but not where subroutines start."
+    :contents #(files/fceux % (:chr-size %))}
+   {:label "For Mesen" :extension ".mesen.cdl"
+    :about "Mesen 2's .cdl format. Has subroutines and jump targets, but not where in CPU memory each byte was."
+    :contents #(files/mesen % (prg-rom %) (:chr-size %))}])
+
+(defn- download! [log {:keys [extension contents]}]
+  (let [name (-> (get-in @db [:rom :name] "game.nes") (.replace (js/RegExp. "\\.nes$" "i") ""))
+        url (js/URL.createObjectURL (js/Blob. #js [(contents log)] #js {:type "application/octet-stream"}))
         a (js/document.createElement "a")]
     (set! (.-href a) url)
-    (set! (.-download a) (str name ".cdl"))
+    (set! (.-download a) (str name extension))
     (.click a)
     (js/setTimeout #(js/URL.revokeObjectURL url) 1000)))
+
+(defn- download-menu [log]
+  [:<>
+   [:button {:popover-target "log-downloads" :disabled (nil? log)} "Download log ▾"]
+   [:div {:id "log-downloads" :popover "auto" :class "popover"}
+    [:div {:style {:max-width "420px"}}
+     [:h3 {:style {:margin-top 0}} "Download log"]
+     (for [{:keys [label about] :as file} downloads]
+       ^{:key label}
+       [:div {:style {:margin-bottom "12px"}}
+        [:button {:style {:font-weight "bold"}
+                  :on-click (fn []
+                              (some-> (js/document.getElementById "log-downloads") (.hidePopover))
+                              (download! log file))}
+         label]
+        [:div {:style {:font-size "13px" :margin-top "3px"}} about]])
+     [:small {:style muted} "None of them has the game itself in it, or which graphics were drawn."]]]])
 
 (defn- percent [n total] (if (pos? total) (str (js/Math.round (/ (* 100 n) total)) "%") "–"))
 
@@ -232,12 +269,8 @@
      (when (> (count rows) 300) [:div {:style (merge muted {:font-size "12px"})} "(first 300)"])]))
 
 (defn- find-routines [log]
-  (when-let [e (current/emulator-instance)]
-    (let [^js file (emu/rom-file e)
-          header-size (or (:header-size log) 16)
-          prg-size (* 16384 (get-in @db [:rom :header :prg-banks]))
-          prg (.subarray file header-size (+ header-size prg-size))]
-      (routines/find-routines prg (get-in @db [:rom :header :mapper]) log header-size))))
+  (when-let [prg (prg-rom log)]
+    (routines/find-routines prg (get-in @db [:rom :header :mapper]) log (or (:header-size log) 16))))
 
 (defn code-log-view []
   (let [hover (r/atom nil)
@@ -267,9 +300,7 @@
                     :disabled (nil? (current/emulator-instance))
                     :title "Follow the code from the interrupt vectors and everything recorded"}
            (if res "Find routines again" "Find routines")]
-          [:button {:on-click #(download! log) :disabled (nil? log)
-                    :title "The log in FCEUX's .cdl format (PRG ROM flags; CHR isn't recorded)"}
-           "Download .cdl"]
+          [download-menu log]
           (when recording? [:span {:style {:color "#cf222e" :font-size "13px"}} "recording…"])]
          (when log
            (let [{:keys [prg-size frames code-bytes data-bytes code-and-data-bytes unseen-bytes
