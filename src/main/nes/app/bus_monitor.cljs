@@ -6,10 +6,15 @@
   traffic on (`live?`), which is off at first and remembered between
   visits: on slower phones the live view can make the game unplayable.
 
+  Most of the cost is drawing the page, not watching the bus. So the log,
+  80 lines of it, is only updated a couple of times a second while the
+  game runs (`log-interval-ms`), which is faster than anyone can read it.
+
   The setting is kept for games loaded later: nes.app.console calls
   `attach!` on each new emulator."
   (:require [reagent.core :as r]
             [nes.app.current :as current]
+            [nes.app.state :refer [db]]
             [nes.emulator :as emu]))
 
 (defonce ^:private on (atom false))
@@ -18,6 +23,10 @@
 (defonce bus-activity (r/atom nil))
 (defonce bus-log (r/atom []))
 (def ^:private bus-log-size 200)
+(def ^:private log-interval-ms 500)
+
+;; Accesses waiting to go in the log, and when it was last updated.
+(defonce ^:private waiting (atom {:events [] :at 0}))
 (defonce ^:private last-sample-ms (atom nil))
 
 (def ^:private storage-key "nes-cljs.schematic-live")
@@ -44,8 +53,24 @@
   on, and start the log again."
   [e]
   (emu/monitor-bus! e @on)
+  (reset! waiting {:events [] :at 0})
   (reset! bus-log [])
   (reset! bus-activity nil))
+
+(defn- newest
+  "The last `bus-log-size` of a vector."
+  [v]
+  (if (> (count v) bus-log-size) (vec (take-last bus-log-size v)) v))
+
+(defn- log!
+  "Add `events` to the log, now or (while the game's running) soon."
+  [events now]
+  (swap! waiting update :events #(newest (into % events)))
+  (let [{:keys [events at]} @waiting]
+    (when (and (seq events)
+               (or (not= :running (:status @db)) (>= (- now at) log-interval-ms)))
+      (reset! waiting {:events [] :at now})
+      (swap! bus-log #(newest (into % events))))))
 
 (defn discard!
   "Throw away what's happened on the bus so far, so the next sample covers
@@ -65,13 +90,9 @@
             elapsed (if-let [t @last-sample-ms] (- now t) 0)
             frame (:frame (emu/ppu-state e))]
         (reset! last-sample-ms now)
-        (reset! bus-activity (assoc activity :kind kind :elapsed-ms elapsed))
-        (when (seq (:events activity))
-          (swap! bus-log (fn [log]
-                           (let [log (into log (map #(assoc % :frame frame)) (:events activity))]
-                             (if (> (count log) bus-log-size)
-                               (subvec log (- (count log) bus-log-size))
-                               log)))))))))
+        (swap! bus-activity (fn [{:keys [sample] :or {sample 0}}]
+                              (assoc activity :kind kind :elapsed-ms elapsed :sample (inc sample))))
+        (log! (map #(assoc % :frame frame) (:events activity)) now)))))
 
 (defn set-live!
   "Switch the Schematic's live traffic on or off, remember the choice, and

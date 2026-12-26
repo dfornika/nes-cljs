@@ -25,8 +25,10 @@ committed to; pick whatever looks fun.
   and remembered (an older phone found the game unplayable with it on); the bus
   watching is cheaper (numbered counters; RAM and ROM watched one frame in four and
   scaled up). On a 4x-slowed browser: off 35 fps, same as other tabs; on 25 (was 18)
-- [ ] **Schematic on our console** – `nes.emulator.machine` doesn't watch the bus yet,
-  so the schematic stays dark there
+- [x] **Schematic on our console** – `nes.traffic` counts every access, for about 0.5 ms a
+  frame, and nothing when it's off. Most of the live view's cost was drawing it: the wires'
+  dashes now move with each sample, not 60 times a second, and the log is updated twice a
+  second (2026-12-25)
 - [ ] **Sprite viewer follow-ups** – show the 8-sprites-per-scanline limit and sprite 0
   hit; highlight sprites drawn behind the background
 - [ ] **Background viewer follow-ups** – show mid-frame scroll changes (status bars) as

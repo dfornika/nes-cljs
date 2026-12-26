@@ -4,8 +4,8 @@
   (mappers 0 to 4).
 
   It does what nes.emulator.jsnes does, through the same protocols, so the
-  app can use either. A few things only jsnes has so far: the bus monitor,
-  the code/data log, and other mappers."
+  app can use either. A few things only jsnes has so far: the code/data
+  log, and other mappers."
   (:require [nes.apu.core :as apu]
             [nes.bytes :as bytes]
             [nes.cartridge :as cart]
@@ -21,12 +21,14 @@
 
 (defrecord MachineEmulator [^js state]
   ;; state: #js {:m the machine, :file the iNES file, :onFrame, :sink (for sound),
-  ;;             :muted (channels), :out (a picture buffer)}
+  ;;             :muted (channels), :traffic (is it
+  ;;             being counted?), :out (a picture buffer)}
   emu/Emulator
   (load-rom! [_ bytes]
     (let [file (js/Uint8Array.from bytes)]
       (set! (.-m state) (machine/create file emu/sample-rate))
       (machine/set-sink! (.-m state) (.-sink state))
+      (machine/count-traffic! (.-m state) (.-traffic state))
       (apu/mute! (:apu (.-m state)) (.-muted state))
       (set! (.-file state) file)
       (machine/set-breakpoints! (.-m state) (.-bps state))))
@@ -120,8 +122,10 @@
               :rom)))))
 
   emu/BusMonitor
-  (monitor-bus! [_ _] nil)                   ; not yet
-  (take-bus-activity! [_] nil)
+  (monitor-bus! [_ on?]
+    (set! (.-traffic state) (boolean on?))
+    (when-let [m (.-m state)] (machine/count-traffic! m (boolean on?))))
+  (take-bus-activity! [_] (some-> (.-m state) machine/take-traffic!))
 
   emu/CodeLog
   (log-code! [_ _] nil)                      ; not yet
@@ -150,7 +154,7 @@
   "Make an emulator backed by nes.machine. `on-frame` is called with a
   Uint32Array of 256x240 pixels (0x00BBGGRR) each time a frame finishes."
   [{:keys [on-frame]}]
-  (->MachineEmulator #js {:m nil :file nil :onFrame on-frame :sink nil :muted #{} :bps []
+  (->MachineEmulator #js {:m nil :file nil :onFrame on-frame :sink nil :traffic false :muted #{} :bps []
                           :out (js/Uint32Array. (* 256 240))}))
 
 (defn match-jsnes!
