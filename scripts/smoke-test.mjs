@@ -320,13 +320,15 @@ try {
     await page.waitForSelector('.rom-name:has-text("hello")');
     check(await machine() === 'nes-cljs', 'and the next game is back on ours');
 
-    // The Schematic's live traffic needs jsnes for now
+    // The Schematic's live traffic: the wires have numbers, and the bus log fills
     await page.click('button:text-is("Schematic")');
-    await page.click('button:text-is("Show live traffic, on jsnes")');
+    await page.click('label:has-text("Show live traffic") input');
     await page.waitForSelector('text=/Live: traffic per second/');
+    await page.waitForSelector('svg text:text-matches("^R [0-9.]+[kM]?/s · W ")');
+    await page.waitForSelector('td:text-is("OAMDMA")');
     await page.click('label:has-text("Show live traffic") input');
     await page.waitForSelector('text=/Live traffic is off/');
-    check(await machine() === 'jsnes', 'the Schematic shows live traffic, on jsnes');
+    check(await machine() === 'nes-cljs', "the Schematic shows live traffic on NES.cljs's own console");
   });
 
   await step('Star Tower plays', async () => {

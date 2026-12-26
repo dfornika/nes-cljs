@@ -11,7 +11,6 @@
   (:require [clojure.string :as str]
             [reagent.core :as r]
             [nes.app.bus-monitor :as bus]
-            [nes.app.console :as console]
             [zeropage.disasm :refer [hex]]
             [nes.memory-map :as memory-map]
             [nes.ui.memory :as memory-view]
@@ -135,11 +134,11 @@
   [{:id :chr :d "M250,415 H290 V110 H240" :color ppu-bus
     :reads [:chrRender :chr] :writes [] :label [298 170 "start"]
     :title "PPU ↔ CHR"
-    :about "The PPU reads tile patterns while drawing. (Estimated from whether drawing is switched on: jsnes doesn't route these through code we can watch.) CPU accesses through PPUDATA are counted exactly."}
+    :about "The PPU reads tile patterns while drawing. (Worked out from which lines were drawn, not counted one by one.) CPU accesses through PPUDATA are counted exactly."}
    {:id :vram :d "M250,395 H270 V290 H240" :color ppu-bus
     :reads [:vramRender :vram] :writes [] :label [150 338 "middle"]
     :title "PPU ↔ Video RAM"
-    :about "The PPU reads the nametable and attribute bytes for each tile it draws (estimated), and the CPU fills video RAM through PPUDATA ($2007)."}
+    :about "The PPU reads the nametable and attribute bytes for each tile it draws (worked out from the lines drawn), and the CPU fills video RAM through PPUDATA ($2007)."}
    {:id :prg :d "M650,400 H610 V90 H680" :color cpu-bus
     :reads [:prgR] :writes [] :label [604 255 "end"]
     :title "CPU ↔ PRG ROM"
@@ -207,11 +206,23 @@
 ;; ---------------------------------------------------------------------------
 ;; Drawing
 
-(def ^:private svg-style
-  ".flow { stroke-dasharray: 9 7; animation: nes-flow 0.6s linear infinite; }
-   .flow.rev { animation-direction: reverse; }
-   @keyframes nes-flow { to { stroke-dashoffset: -16; } }
-   @media (prefers-reduced-motion: reduce) { .flow { animation: none; } }")
+;; The dashes on a busy wire move along it, a bit with each new sample of the
+;; traffic. (A CSS animation is smoother, but has the browser repaint the
+;; diagram 60 times a second: that was half the cost of the live view.)
+(def ^:private dash [9 7])
+
+(defn- dash-offset
+  "How far along the dashes are at the `n`th sample: forwards for writes."
+  [n backwards?]
+  (let [length (reduce + dash)
+        along (mod (* 3 n) length)]
+    (if backwards? along (- along))))
+
+(def ^:private still?
+  "Has the user asked their system for less motion?"
+  (delay (boolean (some-> (.-matchMedia js/window)
+                          (.call js/window "(prefers-reduced-motion: reduce)")
+                          .-matches))))
 
 (defn- navigate! [nav]
   (when nav
@@ -255,7 +266,7 @@
              :font-size (if inner? 10 12)}
       sub])])
 
-(defn- link-path [{:keys [id d color dashed? label]} {:keys [level text reads writes]} hovered? traced selected?]
+(defn- link-path [{:keys [id d color dashed? label]} {:keys [level text reads writes]} hovered? traced selected? sample]
   (let [[lx ly anchor] label]
     [:g {:on-mouse-enter #(reset! hover [:link id])
          :on-mouse-leave #(reset! hover nil)
@@ -274,7 +285,8 @@
        [:path {:d d :fill "none" :stroke color
                :stroke-width (+ 2.5 (* 4 level)) :stroke-linecap "round"
                :opacity (+ 0.4 (* 0.6 level))
-               :class (str "flow" (when (> reads writes) " rev"))}])
+               :stroke-dasharray (str/join " " dash)
+               :stroke-dashoffset (dash-offset sample (> reads writes))}])
      ;; a wide invisible copy, so it's easy to hover
      [:path {:d d :fill "none" :stroke "transparent" :stroke-width 14}]
      (when text
@@ -295,7 +307,6 @@
              :apu (pos? (+ (get counts :apuR 0) (get counts :apuW 0)))}]
     [:svg {:viewBox "0 0 900 660" :style {:width "100%" :max-width "900px" :display "block"}
            :font-family "system-ui, -apple-system, Segoe UI, sans-serif"}
-     [:style svg-style]
      ;; the cartridge
      [:rect {:x 20 :y 20 :width 860 :height 175 :rx 12 :fill "#fff8c5" :stroke "#d4a72c"}]
      [:text {:x 36 :y 44 :font-size 15 :font-weight "bold" :fill "#7d4e00"} "Game Pak (cartridge)"]
@@ -312,7 +323,9 @@
         [:path {:d "M360,80 H240"}]
         [:path {:d "M540,75 H570 V60 H680"}]])
      (for [l links]
-       ^{:key (:id l)} [link-path l (acts (:id l)) (= h [:link (:id l)]) (traced :link (:id l)) (= only [:link (:id l)])])
+       ^{:key (:id l)} [link-path l (acts (:id l)) (= h [:link (:id l)]) (traced :link (:id l)) (= only [:link (:id l)])
+                          ;; (an idle wire doesn't need drawing again)
+                        (if (and (pos? (:level (acts (:id l)))) (not @still?)) (:sample activity 0) 0)])
      (for [c (chips header)]
        ^{:key (:id c)} [chip c (or (= h [:chip (:id c)]) (= only [:chip (:id c)])) (lit (:id c)) (traced :chip (:id c))])]))
 
@@ -481,26 +494,19 @@
    [:input {:type "checkbox" :checked @bus/live?
             :on-change #(bus/set-live! (.. % -target -checked))}]
    [:span [:strong "Show live traffic"]
-    [:span {:style muted} " (watches every access on the bus; can slow the game on slower devices)"]]])
+    [:span {:style muted} " (can slow the game on slower devices)"]]])
 
 (defn- schematic-body []
-  (let [{:keys [rom status machine]} @db
-        ;; our console has no bus monitor yet
-        can-watch? (not= machine :nes-cljs)
-        live? (and can-watch? @bus/live?)
+  (let [{:keys [rom status]} @db
+        live? @bus/live?
         activity @bus/bus-activity
         step? (and live? (= status :paused) (= :step (:kind activity)))
         activity (if (and live? (or step? (= status :running))) activity {:counts {}})
         header (:header rom)]
     [:div
-     (if can-watch?
-       [live-switch]
-       [:div {:style {:font-size "13px" :margin-bottom "6px"}}
-        [:button {:on-click #(do (bus/set-live! true) (console/run-on! :jsnes))} "Show live traffic, on jsnes"]
-        [:span {:style muted} " (the game starts again: NES.cljs's own console can't show its bus yet)"]])
+     [live-switch]
      [:div {:style (merge muted {:font-size "13px" :margin-bottom "6px"})}
       (cond
-        (not can-watch?) "The parts of the console, and how they're wired together."
         (not live?) "Live traffic is off: switch it on to see the wires light up as the game runs."
         :else
         (case status

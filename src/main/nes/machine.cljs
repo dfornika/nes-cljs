@@ -71,6 +71,12 @@
   time. (A taken branch that stays in its page looks a cycle earlier than
   other instructions do.)
 
+  ## Watching the bus
+
+  Two things may want to see every access: breakpoints on reads and writes,
+  and the count of the traffic (nes.traffic). Each access asks one question,
+  is anyone watching (`watched`)?, so it costs next to nothing when no one is.
+
   A machine is a map of its parts, plus `:s`, a JS object of the numbers
   that change every cycle."
   (:require [nes.apu.core :as apu]
@@ -81,7 +87,8 @@
             [nes.cpu.registers :refer [reg]]
             [nes.ppu.core :as ppu]
             [nes.ppu.registers :as r]
-            [nes.ppu.render :as render]))
+            [nes.ppu.render :as render]
+            [nes.traffic :as traffic]))
 
 ;; A record, so its parts are quick to get at: the functions that run
 ;; every cycle read its fields directly, (.-ppu m), rather than through a
@@ -168,7 +175,7 @@
   [^Machine m ^js s]
   (let [owed (.-owed s)]
     (when (pos? owed)
-      (let [ppu (.-ppu m), cart (.-cart m)
+      (let [^js ppu (.-ppu m), cart (.-cart m)
             quietly (min owed (.-quiet s))
             n (- owed quietly)]
         (set! (.-owed s) 0)
@@ -183,6 +190,7 @@
             (when-let [event (ppu/tick! ppu cart)]
               (if (keyword-identical? event :vblank)
                 (do (set! (.-frameDone s) true)
+                    (when-some [t (.-traffic s)] (traffic/frame! t (.-drawn ppu)))
                     (set! (.-frames s) (inc (.-frames s))))
                 ;; the pre-render line: where the next picture will start, for the views
                 (let [{:keys [x y]} (r/scroll-position (r/reg ppu r/T) (r/reg ppu r/X))]
@@ -250,15 +258,46 @@
                 (bit-and sh 1))))))
 
 ;; ---------------------------------------------------------------------------
-;; Breakpoints on reads and writes
+;; Watching the bus (see the namespace docstring)
 
-(defn- watch! [^js s addr value write?]
+(defn- watch!
+  "Stop if there's a breakpoint on this access."
+  [^js s addr value write?]
   (when-let [flags (.-bpFlags s)]
     (when (and (pos? (bit-and (bytes/at flags (bp/normalize addr)) (if write? bp/flag-write bp/flag-read)))
                (nil? (.-hit s)))
       (let [hit {:kind (if write? :write :read) :addr addr :value value :pc (.-instrPc s)}]
         (when-let [b (bp/matching (.-bps s) hit)]
           (set! (.-hit s) (assoc hit :breakpoint b)))))))
+
+(defn- line-now
+  "The line the PPU is on, counting the dots it owes. -1 is the pre-render line."
+  [^Machine m ^js s]
+  (let [ppu (.-ppu m)
+        line (mod (+ (ppu/line ppu) (quot (+ (ppu/dot ppu) (.-owed s)) 341)) 262)]
+    (if (== line 261) -1 line)))
+
+(defn- seen!
+  "The CPU has read or written `value` at `addr`, and someone's watching."
+  [^Machine m ^js s addr value write?]
+  (when-some [t (.-traffic s)]
+    (traffic/access! t addr value write?)
+    (when ^boolean (traffic/register? addr write?)
+      (traffic/register! t addr value write? (line-now m s))))
+  (watch! s addr value write?))
+
+(defn- ppudata-next!
+  "The CPU is about to use the PPU register at `addr`: if that's PPUDATA, and
+  the traffic's being counted, note where in the PPU's memory it's going."
+  [^Machine m ^js s addr]
+  (when-some [t (.-traffic s)]
+    (when (== 7 (bit-and addr 7))
+      (traffic/ppudata! t (r/reg (.-ppu m) r/V)))))
+
+(defn- reckon-watched!
+  "Work out whether anyone's watching the bus."
+  [^js s]
+  (set! (.-watched s) (or (some? (.-bpFlags s)) (some? (.-traffic s)))))
 
 ;; ---------------------------------------------------------------------------
 ;; The bus
@@ -279,6 +318,7 @@
     (cond
       (< addr 0x2000) (bytes/at (.-ram m) (bit-and addr 0x7FF))
       (< addr 0x4000) (let [_ (catch-up! m s)
+                            _ (ppudata-next! m s addr)
                             v (ppu/cpu-read! (.-ppu m) cart addr)]
                         (nmi-check! m s nil)
                         (touched! m s)
@@ -299,7 +339,7 @@
     ;; $4015 is inside the CPU's chip: reading it doesn't touch the bus outside
     (when-not (== addr 0x4015) (set! (.-dataBus s) v))
     (cycle! m s)
-    (watch! s addr v false)
+    (when ^boolean (.-watched s) (seen! m s addr v false))
     v))
 
 (defn- dma!
@@ -393,6 +433,7 @@
   (cond
     (< addr 0x2000) (bytes/put! (.-ram m) (bit-and addr 0x7FF) v)
     (< addr 0x4000) (do (catch-up! m s)
+                        (ppudata-next! m s addr)
                         (ppu/cpu-write! (.-ppu m) (.-cart m) addr v)
                         (nmi-check! m s nil)
                         (touched! m s))
@@ -404,7 +445,7 @@
               (cart/cpu-write! (.-cart m) addr v)
               (touched! m s)))
   (cycle! m s)
-  (watch! s addr v true))
+  (when ^boolean (.-watched s) (seen! m s addr v true)))
 
 (defn- bus-for
   "The bus nes.cpu.core runs on (see its namespace docstring)."
@@ -449,6 +490,7 @@
                 ;; dots the PPU has yet to run, and how many it can run
                 ;; before the CPU might hear of it
                 :owed 0 :quiet 0
+                :watched false :traffic nil
                 :bpFlags nil :bps [] :hit nil :instrPc 0 :skipExec -1}
          m (map->Machine {:cpu (cpu/create) :ppu (ppu/create)
                           ;; fetching the RESET address takes the last 2 of those cycles
@@ -488,7 +530,21 @@
   "Stop at these breakpoints (see nes.breakpoints) from now on."
   [{:keys [^js s]} bps]
   (set! (.-bps s) (vec bps))
-  (set! (.-bpFlags s) (bp/flags bps)))
+  (set! (.-bpFlags s) (bp/flags bps))
+  (reckon-watched! s))
+
+(defn count-traffic!
+  "Start (`on?` true) or stop counting what goes over the CPU's bus."
+  [{:keys [^js s]} on?]
+  (when (not= on? (some? (.-traffic s)))
+    (set! (.-traffic s) (when on? (traffic/create)))
+    (reckon-watched! s)))
+
+(defn take-traffic!
+  "What's gone over the CPU's bus since the last call (see
+  nes.traffic/take!), or nil if it isn't being counted."
+  [{:keys [^js s]}]
+  (some-> (.-traffic s) traffic/take!))
 
 (defn- exec-break? [^js s pc]
   (let [flags (.-bpFlags s)]
@@ -509,6 +565,7 @@
     :else false))
 
 (defn- nmi! [{:keys [cpu bus]} ^js s]
+  (when-some [t (.-traffic s)] (traffic/nmi! t))
   (set! (.-bus s) 0)
   (cpu/nmi! cpu bus)
   (set! (.-cycles s) (+ (.-cycles s) (.-bus s))))
