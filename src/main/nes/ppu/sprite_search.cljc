@@ -22,7 +22,10 @@
   sprite_overflow_tests check the timing and the bug.)"
   (:require [nes.bytes :as bytes]))
 
-(defn- on-line? [line y height] (< -1 (- line y) height))
+(defn on-line?
+  "Is a sprite with this `y` on the line after `line`?"
+  [line y height]
+  (< -1 (- line y) height))
 
 (defn search
   "Search `oam` (256 bytes) on `line` for the sprites on the next one, with
