@@ -2,9 +2,9 @@
   "The boundary between the UI and whatever is actually emulating the NES.
 
   The rest of the app talks to an emulator only through these protocols.
-  Today the only implementation wraps jsnes (a mature JavaScript
-  emulator); later we can add our own ClojureScript CPU behind the same
-  protocols and run the two side by side.
+  There are two implementations: our own console (nes.emulator.machine), and
+  jsnes, a mature JavaScript emulator (nes.emulator.jsnes), for the cartridge
+  types ours doesn't have, and to compare ours with.
 
   'Byte array' here means whatever nes.bytes makes: a Uint8Array in the
   browser, a byte[] on the JVM.")

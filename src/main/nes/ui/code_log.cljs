@@ -144,7 +144,7 @@
                (when (pos? per-frame) (str ", " (.toFixed per-frame 2) " calls a frame")) ". ")
           "Found by following the code; hasn't run while recording. ")
         "Found as: " (str/join ", " (map #(case % :jsr-target "JSR target" :jump-target "jump table target"
-                                                   :nmi "NMI vector" :reset "RESET vector" :irq "IRQ vector")
+                                                :nmi "NMI vector" :reset "RESET vector" :irq "IRQ vector")
                                          found-by)) "."
         (when (seq tags) [:span " Touches: " (str/join ", " (map tag-names (sort tags))) "."])]
        [:table {:style {:font-size "13px" :border-spacing "0 3px"}}
@@ -220,7 +220,7 @@
         (for [[n] sorts] ^{:key n} [:option {:value n} n])]]
       [:label "Touches "
        [:select {:value (if tag (name tag) "") :on-change #(let [v (.. % -target -value)]
-                                                              (swap! filters assoc :tag (when (seq v) (keyword v))))}
+                                                             (swap! filters assoc :tag (when (seq v) (keyword v))))}
         [:option {:value ""} "anything"]
         (for [[k n] tag-names] ^{:key k} [:option {:value (name k)} n])]]
       [:label [:input {:type "checkbox" :checked (boolean only-ran?)
@@ -246,8 +246,7 @@
         filters (r/atom {:sort-by-name "most called"})]
     (fn []
       (let [tick @current/inspect-tick
-            can-record? (not= :nes-cljs (:machine @db))   ; our console can't yet
-            recording? (and can-record? (:code-logging? @db))
+            recording? (:code-logging? @db)
             log (console/code-log)
             rom-key (get-in @db [:rom :sha1])
             res (when (= rom-key (:rom @result)) (:value @result))]
@@ -258,18 +257,11 @@
           "Every instruction the CPU runs marks its bytes as code, every other read from ROM as data, "
           "and every JSR marks the start of a subroutine. Then Find routines follows the code from "
           "there to find more, including code that hasn't run yet."]
-         (when-not can-record?
-           [:p {:style {:font-size "14px"}}
-            "NES.cljs's own console can't record this yet, but jsnes can. The game will start again from power on, already recording."])
          [:div {:style {:display "flex" :gap "8px" :align-items "center" :flex-wrap "wrap" :margin-bottom "10px"}}
-          (if can-record?
-            [:button {:on-click #(console/log-code! (not recording?))
-                      :disabled (nil? (current/emulator-instance))
-                      :style {:font-weight "bold" :color (when-not recording? "#cf222e")}}
-             (if recording? "■ Stop recording" "● Record")]
-            [:button {:on-click #(do (console/log-code! true) (console/run-on! :jsnes))
-                      :style {:font-weight "bold"}}
-             "Run it on jsnes and record"])
+          [:button {:on-click #(console/log-code! (not recording?))
+                    :disabled (nil? (current/emulator-instance))
+                    :style {:font-weight "bold" :color (when-not recording? "#cf222e")}}
+           (if recording? "■ Stop recording" "● Record")]
           [:button {:on-click #(do (console/clear-code-log!) (reset! result nil)) :disabled (nil? log)} "Clear"]
           [:button {:on-click #(reset! result {:rom rom-key :value (find-routines log)})
                     :disabled (nil? (current/emulator-instance))

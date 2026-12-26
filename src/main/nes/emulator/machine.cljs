@@ -4,11 +4,11 @@
   (mappers 0 to 4).
 
   It does what nes.emulator.jsnes does, through the same protocols, so the
-  app can use either. A few things only jsnes has so far: the code/data
-  log, and other mappers."
+  app can use either. Only jsnes has the other mappers so far."
   (:require [nes.apu.core :as apu]
             [nes.bytes :as bytes]
             [nes.cartridge :as cart]
+            [nes.code-recorder :as recorder]
             [nes.cpu.core :as cpu]
             [nes.emulator :as emu]
             [nes.machine :as machine]
@@ -19,16 +19,20 @@
 
 (defn- ppu-of [m] (:ppu m))
 
+(defn- new-code-log [m] (recorder/create (bytes/size (cart/prg (:cart m)))))
+
 (defrecord MachineEmulator [^js state]
   ;; state: #js {:m the machine, :file the iNES file, :onFrame, :sink (for sound),
   ;;             :muted (channels), :traffic (is it
-  ;;             being counted?), :out (a picture buffer)}
+  ;;             being counted?), :codeLog, :recording (into it now?), :out (a picture buffer)}
   emu/Emulator
-  (load-rom! [_ bytes]
+  (load-rom! [this bytes]
     (let [file (js/Uint8Array.from bytes)]
       (set! (.-m state) (machine/create file emu/sample-rate))
       (machine/set-sink! (.-m state) (.-sink state))
       (machine/count-traffic! (.-m state) (.-traffic state))
+      (set! (.-codeLog state) nil)
+      (emu/log-code! this (.-recording state))
       (apu/mute! (:apu (.-m state)) (.-muted state))
       (set! (.-file state) file)
       (machine/set-breakpoints! (.-m state) (.-bps state))))
@@ -128,9 +132,24 @@
   (take-bus-activity! [_] (some-> (.-m state) machine/take-traffic!))
 
   emu/CodeLog
-  (log-code! [_ _] nil)                      ; not yet
-  (clear-code-log! [_] nil)
-  (code-log [_] nil)
+  (log-code! [_ on?]
+    (set! (.-recording state) (boolean on?))
+    (when-let [m (.-m state)]
+      (when (and on? (nil? (.-codeLog state))) (set! (.-codeLog state) (new-code-log m)))
+      (machine/record-code! m (when on? (.-codeLog state)))))
+  (clear-code-log! [this]
+    (set! (.-codeLog state) nil)
+    (emu/log-code! this (.-recording state)))
+  (code-log [_]
+    (when-let [^js log (.-codeLog state)]
+      (let [{:keys [trainer? chr-size]} (rom/parse-header (.-file state))]
+        {:flags (.-flags log)
+         :extra (.-extra log)
+         :calls (.-calls log)
+         :frames (.-frames log)
+         :header-size (+ 16 (if trainer? 512 0))
+         :chr-size chr-size
+         :recording? (.-recording state)})))
 
   emu/CpuChoice
   (use-cpu! [_ _] nil)                       ; always ours
@@ -154,7 +173,7 @@
   "Make an emulator backed by nes.machine. `on-frame` is called with a
   Uint32Array of 256x240 pixels (0x00BBGGRR) each time a frame finishes."
   [{:keys [on-frame]}]
-  (->MachineEmulator #js {:m nil :file nil :onFrame on-frame :sink nil :traffic false :muted #{} :bps []
+  (->MachineEmulator #js {:m nil :file nil :onFrame on-frame :sink nil :traffic false :codeLog nil :recording false :muted #{} :bps []
                           :out (js/Uint32Array. (* 256 240))}))
 
 (defn match-jsnes!

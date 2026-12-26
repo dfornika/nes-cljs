@@ -23,6 +23,7 @@
     (fetch [_ a] (read a))
     (read-operand [_ a] (read a))
     (read [_ a] (read a))
+    (dummy-read [_ a] (read a))
     (read16 [_ a] (bit-or (read a) (bit-shift-left (read (bit-and (inc a) 0xFFFF)) 8)))
     (write [_ a v] (write a v))
     (read-vector [_ a] (read a))

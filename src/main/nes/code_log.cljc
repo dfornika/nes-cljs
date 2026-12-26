@@ -7,7 +7,8 @@
   byte could be an instruction or a number in a table. Running the game
   and watching settles it, for the parts of the game you play. It's also
   where subroutines show up: every JSR the CPU executes says 'a subroutine
-  starts here'. See nes.emulator.jsnes-code-log for the recording itself.
+  starts here'. The recording itself is in nes.code-recorder (our own
+  console) and nes.emulator.jsnes-code-log.
 
   A log is two byte arrays the size of the PRG ROM, plus call counts:
 
@@ -19,8 +20,9 @@
               (0 = $8000, 1 = $A000, 2 = $C000, 3 = $E000)
     bit 4  reached as code indirectly (a jump table: JMP ($nnnn), or an
            address pushed and 'returned' to with RTS)
-    bit 5  read as data indirectly (LDA ($nn),Y and friends; not recorded
-           yet)
+    bit 5  read as data indirectly (LDA ($nn),Y and friends)
+    bit 6  read by the sound chip, as part of a sample
+  (Bits 5 and 6 are only recorded on our own console.)
 
   `extra`, our own bits:
     bit 0  an instruction starts here
@@ -35,6 +37,7 @@
 (def flag-data 0x02)
 (def flag-indirect-code 0x10)
 (def flag-indirect-data 0x20)
+(def flag-sample 0x40)
 
 (def extra-instruction 0x01)
 (def extra-subroutine 0x02)

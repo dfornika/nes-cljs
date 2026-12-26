@@ -177,25 +177,35 @@
         ram! (fn [addr v write?]
                (when-let [m (.-monitor state)]
                  (when (< addr 0x2000) (ram-access! m addr v write?))))
+;; jsnes fetches opcodes without these methods, so a read that comes
+        ;; through them is something else, even one of the next opcode: the
+        ;; code/data log needs to know (see nes.emulator.jsnes-code-log)
+        loading (fn [method addr]
+                  (if-let [^js l (.-codeLog state)]
+                    (do (set! (.-loading l) true)
+                        (let [v (.call method cpu addr)]
+                          (set! (.-loading l) false)
+                          v))
+                    (.call method cpu addr)))
         watch! (fn [addr v write?]
                  (when-let [f (.-watch state)] (f addr v write?)))]
     ;; Every CPU access goes through these. (RAM accesses are counted here;
     ;; the monitor counts everything else in the mapper's methods, below.)
     (set! (.-load cpu)
           (fn [addr]
-            (let [v (.call load cpu addr)]
+            (let [v (loading load addr)]
               (ram! addr v false)
               (watch! addr v false)
               v)))
     (set! (.-loadDirect cpu)
           (fn [addr]
-            (let [v (.call load-direct cpu addr)]
+            (let [v (loading load-direct addr)]
               (ram! addr v false)
               (watch! addr v false)
               v)))
     (set! (.-load16bit cpu)
           (fn [addr]
-            (let [v (.call load16 cpu addr)
+            (let [v (loading load16 addr)
                   lo (bit-and v 0xFF)
                   hi (bit-shift-right v 8)]
               (when (< addr 0x1FFF)

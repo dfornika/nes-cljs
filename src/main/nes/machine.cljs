@@ -77,12 +77,16 @@
   and the count of the traffic (nes.traffic). Each access asks one question,
   is anyone watching (`watched`)?, so it costs next to nothing when no one is.
 
+  The code/data log (nes.code-recorder) wants to know what a read was for, as
+  well as where. Only the bus the CPU sees knows that, so `bus-for` tells it.
+
   A machine is a map of its parts, plus `:s`, a JS object of the numbers
   that change every cycle."
   (:require [nes.apu.core :as apu]
             [nes.breakpoints :as bp]
             [nes.bytes :as bytes]
             [nes.cartridge :as cart]
+            [nes.code-recorder :as recorder]
             [nes.cpu.core :as cpu]
             [nes.cpu.registers :refer [reg]]
             [nes.ppu.core :as ppu]
@@ -191,6 +195,7 @@
               (if (keyword-identical? event :vblank)
                 (do (set! (.-frameDone s) true)
                     (when-some [t (.-traffic s)] (traffic/frame! t (.-drawn ppu)))
+                    (when-some [r (.-recorder s)] (recorder/frame! r))
                     (set! (.-frames s) (inc (.-frames s))))
                 ;; the pre-render line: where the next picture will start, for the views
                 (let [{:keys [x y]} (r/scroll-position (r/reg ppu r/T) (r/reg ppu r/X))]
@@ -389,6 +394,7 @@
     (cond
       (and read-turn? dmc? (>= (.-dmcWait s) 2))
       (let [v (or (cart/cpu-read (.-cart m) (apu/dma-address apu)) (.-dataBus s))]
+        (when-some [r (.-recorder s)] (recorder/fetched! r (.-cart m) (apu/dma-address apu) true))
         (set! (.-dataBus s) v)
         (set! (.-dmcWait s) -1)
         (apu/dma-done! apu v))
@@ -402,6 +408,7 @@
         (set! (.-dataBus s) v)
         (set! (.-dmaByte s) v)
         (set! (.-dmaFull s) true)
+        (when-some [r (.-recorder s)] (recorder/fetched! r (.-cart m) from false))
         (watch! s from v false))
 
       (and (not read-turn?) (.-dmaFull s))
@@ -452,17 +459,27 @@
 (defn- bus-for
   "The bus nes.cpu.core runs on (see its namespace docstring)."
   [m ^js s]
-  (reify cpu/Bus
-    (fetch [_ a] (read! m s a))
-    (read-operand [_ a] (read! m s a))
-    (read [_ a] (read! m s a))
-    (read16 [_ a] (let [lo (read! m s a)] (bit-or lo (bit-shift-left (read! m s (bit-and (inc a) 0xFFFF)) 8))))
-    (write [_ a v] (write! m s a v))
-    (push [_ sp v] (write! m s (bit-or 0x100 sp) v))
-    (pull [_ sp] (read! m s (bit-or 0x100 (bit-and (inc sp) 0xFF))))
-    (read-vector [_ a] (read! m s a))
-    (tick [_] (set! (.-bus s) (inc (.-bus s))) (cycle! m s))
-    (dmc-during-instruction? [_] (pos? (.-stolen s)))))
+  (let [cart (:cart m)]
+    (reify cpu/Bus
+      (fetch [_ a]
+        (let [op (read! m s a)]
+          (when-some [r (.-recorder s)] (recorder/ran! r cart a op))
+          op))
+      (read-operand [_ a] (read! m s a))
+      (read [_ a]
+        (let [v (read! m s a)]
+          (when-some [r (.-recorder s)] (recorder/data! r cart a))
+          v))
+      (dummy-read [_ a] (read! m s a))
+      (read16 [_ a] (let [lo (read! m s a)] (bit-or lo (bit-shift-left (read! m s (bit-and (inc a) 0xFFFF)) 8))))
+      (write [_ a v] (write! m s a v))
+      (push [_ sp v] (write! m s (bit-or 0x100 sp) v))
+      (pull [_ sp] (read! m s (bit-or 0x100 (bit-and (inc sp) 0xFF))))
+      (read-vector [_ a]
+        (when-some [r (.-recorder s)] (recorder/fetched! r cart a false))
+        (read! m s a))
+      (tick [_] (set! (.-bus s) (inc (.-bus s))) (cycle! m s))
+      (dmc-during-instruction? [_] (pos? (.-stolen s))))))
 
 ;; ---------------------------------------------------------------------------
 ;; Power, reset, and running
@@ -492,7 +509,7 @@
                 ;; dots the PPU has yet to run, and how many it can run
                 ;; before the CPU might hear of it
                 :owed 0 :quiet 0
-                :watched false :traffic nil
+                :watched false :traffic nil :recorder nil
                 :bpFlags nil :bps [] :hit nil :instrPc 0 :skipExec -1}
          m (map->Machine {:cpu (cpu/create) :ppu (ppu/create)
                           ;; fetching the RESET address takes the last 2 of those cycles
@@ -520,6 +537,7 @@
   settings are cleared, and the sound chip's channels are turned off."
   [{:keys [cpu bus ppu apu ^js s] :as m}]
   (apu/press-reset! apu)
+  (when-some [r (.-recorder s)] (recorder/start-over! r))
   (cpu/press-reset! cpu bus)
   (catch-up! m s)
   (set! (.-cycles s) (+ (.-cycles s) 7))
@@ -548,6 +566,12 @@
   [{:keys [^js s]}]
   (some-> (.-traffic s) traffic/take!))
 
+(defn record-code!
+  "Record which of the program ROM is code and which is data in `log` (from
+  nes.code-recorder/create), or stop if it's nil."
+  [{:keys [^js s]} log]
+  (set! (.-recorder s) log))
+
 (defn- exec-break? [^js s pc]
   (let [flags (.-bpFlags s)]
     (if (and flags (pos? (bit-and (bytes/at flags pc) bp/flag-exec)) (not= pc (.-skipExec s)))
@@ -568,6 +592,7 @@
 
 (defn- nmi! [{:keys [cpu bus]} ^js s]
   (when-some [t (.-traffic s)] (traffic/nmi! t))
+  (when-some [r (.-recorder s)] (recorder/interrupted! r true))
   (set! (.-bus s) 0)
   (cpu/nmi! cpu bus)
   (set! (.-cycles s) (+ (.-cycles s) (.-bus s))))
@@ -616,6 +641,7 @@
        (irq-allowed? m pc p-before)))
 
 (defn- irq! [{:keys [cpu bus]} ^js s]
+  (when-some [r (.-recorder s)] (recorder/interrupted! r false))
   (set! (.-bus s) 0)
   ;; two cycles of the CPU getting ready, with nothing on the bus, as for NMI
   (cpu/tick bus)

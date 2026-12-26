@@ -46,6 +46,7 @@
     (read-operand [_ a] (.loadDirect cpu a))
     (read16 [_ a] (.load16bit cpu a))
     (read [_ a] (.load cpu a))
+    (dummy-read [_ a] (.load cpu a))
     (write [_ a v] (.write cpu a v))
     ;; jsnes's push and pull move its own stack pointer: hand them ours
     (push [_ sp v] (set! (.-REG_SP cpu) sp) (.push cpu v))

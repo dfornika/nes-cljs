@@ -42,7 +42,9 @@
   (fetch [bus addr] "Read the opcode at `addr`.")
   (read-operand [bus addr] "Read an operand byte (or make a dummy read nearby).")
   (read16 [bus addr] "Read a 2-byte operand, low byte first.")
-  (read [bus addr] "Read data (or make a dummy read of an address).")
+  (read [bus addr] "Read data.")
+  (dummy-read [bus addr]
+    "Read an address, as a real 6502 does, and ignore what's there.")
   (write [bus addr value] "Write data.")
   (push [bus sp value] "Write to the stack, at $0100 + sp.")
   (pull [bus sp] "Read the stack, at $0100 + ((sp + 1) & $FF).")
@@ -270,10 +272,10 @@
   jump. That takes an extra cycle, or 2 if it crosses a page."
   [s #?(:cljs ^not-native bus :clj bus) taken? next-pc target]
   (when taken?
-    (read bus next-pc)
+    (dummy-read bus next-pc)
     (if (== (bit-and next-pc 0xFF00) (bit-and target 0xFF00))
       (set-reg! s :extra 1)
-      (do (read bus (bit-or (bit-and next-pc 0xFF00) (bit-and target 0xFF)))
+      (do (dummy-read bus (bit-or (bit-and next-pc 0xFF00) (bit-and target 0xFF)))
           (set-reg! s :extra 2)))
     (set-reg! s :pc target)))
 
@@ -290,7 +292,7 @@
   (let [addr (bit-and (+ base i) 0xFFFF)]
     (set-reg! s :base-hi (bit-shift-right base 8))
     (when-not (== (bit-and base 0xFF00) (bit-and addr 0xFF00))
-      (read bus (bit-or (bit-and base 0xFF00) (bit-and addr 0xFF)))
+      (dummy-read bus (bit-or (bit-and base 0xFF00) (bit-and addr 0xFF)))
       (set-reg! s :crossed 1))
     addr))
 
@@ -323,7 +325,7 @@
   [s #?(:cljs ^not-native bus :clj bus) mode addr]
   (when (and (or (== mode 7) (== mode 8) (== mode 11))
              (zero? (reg s :crossed)))
-    (read bus addr)))
+    (dummy-read bus addr)))
 
 ;; Read-modify-write instructions read a byte with `rmw-read!`, change it, and
 ;; store it with `rmw-write!`. In accumulator mode the byte is A.
@@ -363,7 +365,7 @@
   happen. (These are 'unstable' on real chips.)"
   [s #?(:cljs ^not-native bus :clj bus) addr v]
   (let [crossed? (== 1 (reg s :crossed))]
-    (when-not crossed? (read bus addr))
+    (when-not crossed? (dummy-read bus addr))
     (let [v (if (dmc-during-instruction? bus)
               v
               (bit-and v (bit-and (inc (reg s :base-hi)) 0xFF)))]
@@ -510,6 +512,7 @@
       (fetch [_ a] (rd a))
       (read-operand [_ a] (rd a))
       (read [_ a] (rd a))
+      (dummy-read [_ a] (rd a))
       (read16 [_ a] (bit-or (rd a) (bit-shift-left (rd (inc a)) 8)))
       (write [_ a v] (when (< a 0x8000) (aset mem a (int v))))
       (read-vector [_ a] (rd a))
