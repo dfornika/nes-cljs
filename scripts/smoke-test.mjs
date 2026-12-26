@@ -548,6 +548,22 @@ try {
     const rows = page.locator('h4:text("Routines") + div table tbody tr');
     const n = await until(async () => { const c = await rows.count(); return c > 5 && c; });
     check(true, `code log: finds routines (${n} listed)`);
+
+    // The log downloads as a file in each format.
+    const download = async (label) => {
+      await page.click('button:text-is("Download log ▾")');
+      const [file] = await Promise.all([page.waitForEvent('download'), page.click(`button:text-is("${label}")`)]);
+      return [file.suggestedFilename(), fs.readFileSync(await file.path())];
+    };
+    const [tableName, table] = await download('Full log');
+    const rows0 = table.toString().split('\n');
+    check(tableName.endsWith('.code-log.tsv') && rows0[0] === '# NES code log, version 1' && rows0.length > 100,
+      `code log: downloads the full log (${tableName}, ${rows0.length} lines)`);
+    const [fceuxName, fceux] = await download('For FCEUX');
+    const [mesenName, mesen] = await download('For Mesen');
+    check(fceuxName.endsWith('.fceux.cdl') && mesenName.endsWith('.mesen.cdl')
+      && mesen.subarray(0, 5).toString() === 'CDLv2' && mesen.length === fceux.length + 9,
+      `code log: downloads for FCEUX and Mesen (${fceux.length} and ${mesen.length} bytes)`);
   });
 
   await step('ClojureScript CPU', async () => {

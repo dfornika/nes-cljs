@@ -2,8 +2,9 @@
 
 An idea to come back to: describe what's in a ROM with the file formats
 bioinformatics uses for genomes, and find subroutines in one game that
-resemble those in another the way BLAST finds similar genes. Nothing here
-is built yet. It extends "Code lenses" in `TODO.md`, and in particular
+resemble those in another the way BLAST finds similar genes. A first version
+is a project of its own,
+[blast-processing](https://github.com/dfornika/blast-processing). It extends "Code lenses" in `TODO.md`, and in particular
 "Annotation by homology".
 
 The analogy is closer than it first looks:
@@ -39,7 +40,8 @@ and none is a standard:
 **Code/data logs (CDL).** One flag byte per ROM byte: ran as code, read
 as data, drawn as a tile. A track with a value per position, like a
 coverage track or the quality line of a FASTQ record. The Code tab here
-already records one and downloads it in FCEUX's `.cdl` format.
+already records one, and downloads it in FCEUX's or Mesen's `.cdl` format or
+as a table that keeps everything (`nes.code-log-files`).
 
 **"BLAST for binaries."** Reverse engineering has this for x86 and ARM:
 
