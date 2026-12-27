@@ -250,7 +250,7 @@
   Returns the frame number."
   ([] (frame! 1))
   ([n]
-   (paused! (fn [e] (dotimes [_ n] (emu/frame! e))))
+   (paused! (fn [e] (dotimes [_ n] (console/run-frame! e))))
    (:frame (emu/ppu-state (emulator)))))
 
 (defn press!
@@ -266,9 +266,9 @@
     (if (= :running (:status @db))
       (js/setTimeout #(emu/button-up! e player button) (* frames console/frame-ms))
       (paused! (fn [e]
-                 (dotimes [_ frames] (emu/frame! e))
+                 (dotimes [_ frames] (console/run-frame! e))
                  (emu/button-up! e player button)
-                 (emu/frame! e))))
+                 (console/run-frame! e))))
     button))
 
 ;; ---------------------------------------------------------------------------

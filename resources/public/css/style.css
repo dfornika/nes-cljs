@@ -90,6 +90,20 @@ html, body, #app {
     min-height: 0;
 }
 
+/* While rewinding or fast-forwarding: how fast */
+.time-notice {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.6);
+    color: white;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+
 .console-buttons {
     display: flex;
     flex-direction: column;

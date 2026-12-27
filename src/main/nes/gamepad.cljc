@@ -27,6 +27,12 @@
       (and y (< y (- stick-threshold))) (conj :up)
       (and y (> y stick-threshold)) (conj :down))))
 
+(defn triggers
+  "How far the two triggers at the front (L2 and R2) are pressed, 0 to 1:
+  {:back :forward}, as they wind the game back and forward. `values` is each
+  button's value, by index, on a pad with the standard layout."
+  [values]
+  {:back (nth values 6 0) :forward (nth values 7 0)})
 
 (defn usable?
   "Is this a gamepad we can play with? Browsers also list other devices

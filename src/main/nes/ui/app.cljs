@@ -3,7 +3,9 @@
   (:require [reagent.core :as r]
             [nes.ui.components :as c]
             [nes.app.console :as console]
+            [nes.app.current :as current]
             [nes.app.loading :as loading]
+            [nes.app.rewind :as rewind]
             [nes.rom :as rom]
             [nes.app.screen :as screen]
             [nes.ui.background :refer [background-view]]
@@ -110,10 +112,41 @@
                              ;; so choosing the same file again still fires
                              (set! (.. e -target -value) ""))}]])))
 
+(defn- hold-button
+  "A button that goes through time for as long as it's held."
+  [way label title enabled?]
+  (let [press (fn [down?] (fn [_] (rewind/press! :button way down?)))]
+    [:button {:title title
+              :disabled (not enabled?)
+              :on-pointer-down (press true)
+              :on-pointer-up (press false)
+              :on-pointer-leave (press false)
+              :on-pointer-cancel (press false)
+              ;; a long press on a phone would open a menu, or scroll
+              :on-context-menu #(.preventDefault %)
+              :style {:touch-action "none" :user-select "none" :-webkit-user-select "none"}}
+     label]))
+
+(defn- time-notice
+  "While going through time: how fast, and how far back."
+  []
+  (when-let [{:keys [speed frames-back]} @rewind/status]
+    [:div {:class "time-notice"}
+     (if (neg? speed) "◀◀ " "▶▶ ")
+     (.toFixed (abs speed) (if (< (abs speed) 1) 2 1)) "×"
+     (when frames-back
+       (str " · " (.toFixed (/ frames-back 60.0988) 1) " s back"))]))
+
 (defn- controls []
   (let [{:keys [status]} @db
         loaded? (contains? #{:running :paused :crashed} status)]
     [:div {:style {:display "flex" :gap "8px" :align-items "center" :flex-wrap "wrap"}}
+     [hold-button :back "◀◀ Rewind"
+      "Hold to go back, up to a minute; longer is faster. Let go to play on from there (or while paused, to stay there). Also the R key, or L2 on a gamepad: how far you press it sets the speed."
+      (rewind/available? (current/emulator-instance))]
+     [hold-button :forward "▶▶"
+      "Hold to fast-forward. While paused, goes forward again through what you've rewound. Also the F key, or R2 on a gamepad."
+      loaded?]
      (if (= status :running)
        [:button {:on-click console/pause!} "Pause"]
        [:button {:on-click console/resume! :disabled (not= status :paused)} "Run"])
@@ -166,6 +199,7 @@
                           (loading/load-files! (array-seq (js/Array.from (.. e -dataTransfer -files)))))}
          [screen/canvas {:fill? true}]
          [overlay-view/layer]
+         [time-notice]
          (when (contains? #{nil :empty} status)
            [:div {:style {:position "absolute" :inset 0
                           :display "flex" :align-items "center" :justify-content "center"
@@ -210,7 +244,8 @@
         [:span (interpose ", " (for [[i {:keys [id]}] (map-indexed vector pads)]
                                  ^{:key i} [:span "player " (inc i) ": " [:span {:style {:color "#57606a"}} id]]))])
       [:div {:style {:color "#57606a" :margin-top "4px"}}
-       "Face buttons: right/top = A, bottom/left = B, like the NES pad. D-pad or left stick to move."]]]))
+       "Face buttons: right/top = A, bottom/left = B, like the NES pad. D-pad or left stick to move. "
+       "L2 rewinds and R2 fast-forwards (or while paused, goes back and forward): the further you press, the faster."]]]))
 
 (defn- hex [n width]
   (str "$" (.padStart (.toUpperCase (.toString n 16)) width "0")))
@@ -258,7 +293,7 @@
                  [:td value (when note [:div [:small {:style {:color "#57606a"}} note]])]])]
       [:div
        [:div [:code name] " " [:small {:style {:color "#57606a"}} "(" size " bytes"
-                                       (when archive [:span ", from " [:code archive]]) ")"]]
+                               (when archive [:span ", from " [:code archive]]) ")"]]
        (when (> (count archive-roms) 1)
          [:div {:style {:margin-top "6px" :font-size "13px"}}
           "Other ROMs in " [:code archive] ": "

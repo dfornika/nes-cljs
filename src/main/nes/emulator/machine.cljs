@@ -169,6 +169,12 @@
       (when (and (:picture saved) (>= (ppu/line (ppu-of m)) 240))
         (when-let [f (.-onFrame state)] (f (machine/picture! m (.-out state)))))
       nil))
+  (replay! [_ before saved]
+    (let [m (.-m state)]
+      (if (:picture saved)
+        (save-state/restore! m saved)
+        (save-state/replay! m before saved))
+      (machine/picture! m (.-out state))))
   (fork [_]
     (let [other (create {:on-frame nil})
           ^js st (:state other)]
