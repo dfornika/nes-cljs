@@ -15,9 +15,12 @@
             [nes.ppu.core :as ppu]
             [nes.ppu.memory :as memory]
             [nes.ppu.registers :as r]
-            [nes.rom :as rom]))
+            [nes.rom :as rom]
+            [nes.save-state :as save-state]))
 
 (defn- ppu-of [m] (:ppu m))
+
+(declare create)
 
 (defn- new-code-log [m] (recorder/create (bytes/size (cart/prg (:cart m)))))
 
@@ -150,6 +153,28 @@
          :header-size (+ 16 (if trainer? 512 0))
          :chr-size chr-size
          :recording? (.-recording state)})))
+
+  emu/SaveState
+  (save-state [_ options] (save-state/save (.-m state) options))
+  (restore-state! [_ saved]
+    (let [m (.-m state)
+          ^js s (:s m)
+          held1 (.-held1 s), held2 (.-held2 s)]
+      (save-state/restore! m saved)
+      ;; the player's fingers aren't in the past
+      (set! (.-held1 s) held1)
+      (set! (.-held2 s) held2)
+      ;; a finished picture, to show straight away (one that's partway is
+      ;; for `picture-so-far!`)
+      (when (and (:picture saved) (>= (ppu/line (ppu-of m)) 240))
+        (when-let [f (.-onFrame state)] (f (machine/picture! m (.-out state)))))
+      nil))
+  (fork [_]
+    (let [other (create {:on-frame nil})
+          ^js st (:state other)]
+      (set! (.-m st) (save-state/fork (.-m state)))
+      (set! (.-file st) (bytes/copy (.-file state)))
+      other))
 
   emu/CpuChoice
   (use-cpu! [_ _] nil)                       ; always ours

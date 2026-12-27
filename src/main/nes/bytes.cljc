@@ -82,6 +82,12 @@
   #?(:clj (mapv #(bit-and % 0xFF) array)
      :cljs (vec (array-seq array))))
 
+(defn copy
+  "A new array with the same contents: of bytes, or any other kind here."
+  [array]
+  #?(:clj (aclone array)
+     :cljs (.slice array)))
+
 ;; ---------------------------------------------------------------------------
 ;; 32-bit words: pixels (0xAABBGGRR) and counters
 

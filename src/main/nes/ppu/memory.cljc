@@ -95,3 +95,17 @@
                       (if (some? chr-ram?) chr-ram? (nil? chr))
                       (nametable-starts mirroring)
                       (bytes/make (nametable-ram-size mirroring))))
+
+;; For save states (see nes.cartridge/Saved)
+
+(defn writable
+  "The memories in `video` (from `video-memory`) that a game can write, by
+  name: :nametables, and :chr-ram if its tiles are in RAM."
+  [^FixedVideoMemory video]
+  (cond-> {:nametables (.-nametables video)}
+    (.-chr-ram? video) (assoc :chr-ram (.-chr video))))
+
+(defn twin
+  "A copy of `video` that shares nothing with it, on tile memory `chr`."
+  [^FixedVideoMemory video chr]
+  (->FixedVideoMemory chr (.-chr-ram? video) (.-starts video) (bytes/copy (.-nametables video))))

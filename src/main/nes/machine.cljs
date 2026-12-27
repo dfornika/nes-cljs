@@ -488,6 +488,34 @@
   "How many CPU cycles have gone by when the first instruction starts."
   7)
 
+(defn assemble
+  "A console with `cart` in it, all its parts wired together, but not
+  switched on: its memories are as they come, and the CPU doesn't know
+  where to start. `create` switches it on; nes.save-state puts another
+  console's state into it instead."
+  [cart sample-rate]
+  (let [s #js {:bus 0 :cycles power-on-cycles :stolen 0 :irqs 0 :sink nil
+               :dmaPage 0 :dmaLeft 0 :dmaByte 0 :dmaFull false :dmaHalt false :dmcWait 0
+               :frames 0 :frameDone false
+               :nmiLevel false :raised false :raisedAt 0 :dotsLeft 0
+               :nmiPending false :nmiNow false
+               :dataBus 0 :strobe 0 :held1 0 :held2 0 :shift1 0 :shift2 0
+               :scrollX 0 :scrollY 0
+               :irqCart (satisfies? cart/Irq cart)
+               ;; dots the PPU has yet to run, and how many it can run
+               ;; before the CPU might hear of it
+               :owed 0 :quiet 0
+               :watched false :traffic nil :recorder nil
+               :bpFlags nil :bps [] :hit nil :instrPc 0 :skipExec -1}
+        m (map->Machine {:cpu (cpu/create) :ppu (ppu/create)
+                         ;; fetching the RESET address takes the last 2 of those cycles
+                         :apu (apu/create sample-rate (- power-on-cycles 2))
+                         :ram (bytes/make 0x800)
+                         :cart cart :s s})]
+    (when (satisfies? cart/Clocked cart)
+      (let [ppu (:ppu m)] (cart/connect-clock! cart #(ppu/clock ppu))))
+    (assoc m :bus (bus-for m s))))
+
 (defn create
   "A console with the cartridge in `file` (the bytes of an iNES file),
   switched on. Throws if the cartridge's mapper isn't supported. It makes
@@ -498,31 +526,10 @@
   and the CPU at the RESET address, 7 cycles in."
   ([file] (create file 48000))
   ([file sample-rate]
-   (let [s #js {:bus 0 :cycles power-on-cycles :stolen 0 :irqs 0 :sink nil
-                :dmaPage 0 :dmaLeft 0 :dmaByte 0 :dmaFull false :dmaHalt false :dmcWait 0
-                :frames 0 :frameDone false
-                :nmiLevel false :raised false :raisedAt 0 :dotsLeft 0
-                :nmiPending false :nmiNow false
-                :dataBus 0 :strobe 0 :held1 0 :held2 0 :shift1 0 :shift2 0
-                :scrollX 0 :scrollY 0
-                :irqCart false
-                ;; dots the PPU has yet to run, and how many it can run
-                ;; before the CPU might hear of it
-                :owed 0 :quiet 0
-                :watched false :traffic nil :recorder nil
-                :bpFlags nil :bps [] :hit nil :instrPc 0 :skipExec -1}
-         m (map->Machine {:cpu (cpu/create) :ppu (ppu/create)
-                          ;; fetching the RESET address takes the last 2 of those cycles
-                          :apu (apu/create sample-rate (- power-on-cycles 2))
-                          :ram (bytes/make 0x800)
-                          :cart (cart/load file) :s s})
-         m (assoc m :bus (bus-for m s))]
-     (when (satisfies? cart/Clocked (:cart m))
-       (let [ppu (:ppu m)] (cart/connect-clock! (:cart m) #(ppu/clock ppu))))
-     (set! (.-irqCart s) (satisfies? cart/Irq (:cart m)))
+   (let [m (assemble (cart/load file) sample-rate)]
      (ppu/set-position! (:ppu m) 241 0)
      (cpu/jump-to-reset-vector! (:cpu m) (:bus m))
-     (catch-up! m s)
+     (catch-up! m (:s m))
      m)))
 
 (defn set-sink!
@@ -664,60 +671,60 @@
   [^Machine m breakpoints?]
   (let [cpu (.-cpu m), bus (.-bus m), ^js s (.-s m)]
   ;; held for DMA
-  (loop []
-    (when (and (pos? (.-dmaLeft s)) (not (.-frameDone s)))
-      (dma-cycle! m s -1)
-      (set! (.-cycles s) (inc (.-cycles s)))
-      (recur)))
-  (cond
-    (.-frameDone s) (result s)
+    (loop []
+      (when (and (pos? (.-dmaLeft s)) (not (.-frameDone s)))
+        (dma-cycle! m s -1)
+        (set! (.-cycles s) (inc (.-cycles s)))
+        (recur)))
+    (cond
+      (.-frameDone s) (result s)
 
-    (.-nmiNow s)
-    (do (set! (.-nmiNow s) false)
-        (set! (.-nmiPending s) false)
-        (set! (.-raised s) false)
-        (nmi! m s)
-        (result s))
+      (.-nmiNow s)
+      (do (set! (.-nmiNow s) false)
+          (set! (.-nmiPending s) false)
+          (set! (.-raised s) false)
+          (nmi! m s)
+          (result s))
 
-    :else
-    (let [pc (reg cpu :pc)]
-      (if (and breakpoints? (exec-break? s pc))
-        :break
-        (do
-          (set! (.-instrPc s) pc)
+      :else
+      (let [pc (reg cpu :pc)]
+        (if (and breakpoints? (exec-break? s pc))
+          :break
+          (do
+            (set! (.-instrPc s) pc)
         ;; an NMI that rose too late in the last instruction: after this one
-          (when (.-raised s)
-            (set! (.-nmiPending s) true)
-            (set! (.-raised s) false))
-          (set! (.-bus s) 0)
-          (set! (.-stolen s) 0)
-          (set! (.-dotsLeft s) 0)
-          (let [p-before (reg cpu :p)
-                c (cpu/step! cpu bus)]
-            (when-not c
-              (catch-up! m s)
-              (throw (ex-info (str "The CPU has stopped: the instruction at $" (.toString pc 16)
-                                   " jams a real 6502. Reset or load a ROM to start again.")
-                              {:pc pc})))
+            (when (.-raised s)
+              (set! (.-nmiPending s) true)
+              (set! (.-raised s) false))
+            (set! (.-bus s) 0)
+            (set! (.-stolen s) 0)
+            (set! (.-dotsLeft s) 0)
+            (let [p-before (reg cpu :p)
+                  c (cpu/step! cpu bus)]
+              (when-not c
+                (catch-up! m s)
+                (throw (ex-info (str "The CPU has stopped: the instruction at $" (.toString pc 16)
+                                     " jams a real 6502. Reset or load a ROM to start again.")
+                                {:pc pc})))
           ;; cycles that didn't use the bus
-            (let [all (+ c (.-stolen s))]
-              (while (< (.-bus s) all)
-                (set! (.-bus s) (inc (.-bus s)))
-                (cycle! m s)))
-            (set! (.-cycles s) (+ (.-cycles s) (.-bus s)))
+              (let [all (+ c (.-stolen s))]
+                (while (< (.-bus s) all)
+                  (set! (.-bus s) (inc (.-bus s)))
+                  (cycle! m s)))
+              (set! (.-cycles s) (+ (.-cycles s) (.-bus s)))
           ;; an NMI that rose in this instruction, early enough: next
-            (when ^boolean (.-raised s)
-              (when (>= (+ (* 3 (- (.-bus s) (.-raisedAt s))) (.-dotsLeft s)) 5)
-                (set! (.-nmiNow s) true)
-                (set! (.-raised s) false)))
-            (cond
-              (.-nmiPending s)
-              (do (set! (.-nmiPending s) false)
-                  (nmi! m s))
-              (irq-due? m s pc p-before)
-              (irq! m s)))
-          (when-not breakpoints? (set! (.-hit s) nil))
-          (result s)))))))
+              (when ^boolean (.-raised s)
+                (when (>= (+ (* 3 (- (.-bus s) (.-raisedAt s))) (.-dotsLeft s)) 5)
+                  (set! (.-nmiNow s) true)
+                  (set! (.-raised s) false)))
+              (cond
+                (.-nmiPending s)
+                (do (set! (.-nmiPending s) false)
+                    (nmi! m s))
+                (irq-due? m s pc p-before)
+                (irq! m s)))
+            (when-not breakpoints? (set! (.-hit s) nil))
+            (result s)))))))
 
 (defn step!
   "Run one instruction (and take an NMI after it, if one is due). Returns

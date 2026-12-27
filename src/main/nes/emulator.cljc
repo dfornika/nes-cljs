@@ -141,6 +141,20 @@
     :chr-size :recording?}, or nil if nothing has been. The arrays are live:
     read them, don't change them."))
 
+(defprotocol SaveState
+  "The whole state of the console, as a value. (Only our own console has
+  this: check with `satisfies?`.) See nes.save-state."
+  (save-state [emu options]
+    "Everything needed to carry on from this moment. The value never
+    changes afterwards. `options` as for nes.save-state/save (or nil).")
+  (restore-state! [emu state]
+    "Go back (or forward) to `state`, saved from the same game. The buttons
+    being held now stay held, whatever was held then.")
+  (fork [emu]
+    "Another emulator, running the same game from this moment, that shares
+    nothing with this one: whatever happens in it doesn't happen here. It
+    has no picture callback and makes no sound."))
+
 (defprotocol CpuChoice
   "Which 6502 runs the game. (The rest of the console stays the same.)"
   (use-cpu! [emu which]

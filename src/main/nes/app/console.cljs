@@ -395,6 +395,49 @@
       (js/setTimeout #(js/URL.revokeObjectURL url) 1000))))
 
 ;; ---------------------------------------------------------------------------
+;; Save states
+
+(defn- can-save!
+  "The emulator running now, or throws if it can't save its state."
+  []
+  (let [e (current/emulator-instance)]
+    (cond
+      (nil? e) (throw (ex-info "No game is loaded." {}))
+      (satisfies? emu/SaveState e) e
+      :else (throw (ex-info "Only NES.cljs's own console can save its state, and this game is running on jsnes." {})))))
+
+(defn save-state
+  "The game's whole state right now, as a value for `restore-state!`.
+  `options` as for nes.save-state/save."
+  ([] (save-state nil))
+  ([options]
+   (assoc (emu/save-state (can-save!) options) :rom (get-in @db [:rom :sha1]))))
+
+(defn restore-state!
+  "Go back to a `state` from `save-state`. The game goes on running from
+  there, or stays paused there."
+  [state]
+  (let [e (can-save!)]
+    (when-not (= (:rom state) (get-in @db [:rom :sha1]))
+      (throw (ex-info "That state is from another game." {:state (:rom state)})))
+    (checking/stop! "the game went back to a saved state")
+    (emu/restore-state! e state)
+    (reset! recent-steps [])
+    (audio/clear!)
+    (when (= :crashed (:status @db)) (swap! db assoc :status :paused :error nil))
+    (when (= :paused (:status @db))
+      (swap! db assoc :break nil)
+      (show-picture-so-far! e))
+    (bus/discard!)
+    (refresh-inspectors! :step)
+    (:status @db)))
+
+(defn fork
+  "Another emulator carrying on from this moment, apart from the page's."
+  []
+  (emu/fork (can-save!)))
+
+;; ---------------------------------------------------------------------------
 ;; Putting a game in
 
 (defn load-bytes!
