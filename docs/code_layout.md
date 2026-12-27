@@ -5,11 +5,11 @@ require the groups above it, never the ones below. So the hardware never
 depends on the page, and nothing above the line marked "browser" needs
 one. Most of that part is `.cljc` and runs on the JVM too, including our
 6502 (`nes.cpu.core`). The exceptions, written for speed in the browser
-for now, are `nes.machine` and the jsnes adapters.
+for now, are `nes.machine`, `nes.save-state` and the jsnes adapters.
 
 | Group | Namespaces | What's there |
 |---|---|---|
-| **The hardware** | `nes.cpu.*`, `nes.ppu.*`, `nes.apu.*`, `nes.machine`, `nes.cartridge`, `nes.rom`, `nes.io-registers`, `nes.memory-map`, `nes.gamepad`, `nes.breakpoints`, `nes.code-log`, `nes.code-recorder`, `nes.traffic`, plus `nes.bytes`, `nes.util`, `nes.sha1` | The NES itself: our 6502, our PPU, our sound chip (APU), cartridges and mappers, the whole console (`nes.machine`), and facts about the hardware (what each I/O register is, what's where in memory, which gamepad button is which). Also the things the emulators check as they run, all about the CPU's bus: breakpoints, the code/data log, and a count of the traffic. |
+| **The hardware** | `nes.cpu.*`, `nes.ppu.*`, `nes.apu.*`, `nes.machine`, `nes.save-state`, `nes.cartridge`, `nes.rom`, `nes.io-registers`, `nes.memory-map`, `nes.gamepad`, `nes.breakpoints`, `nes.code-log`, `nes.code-recorder`, `nes.traffic`, plus `nes.bytes`, `nes.util`, `nes.sha1` | The NES itself: our 6502, our PPU, our sound chip (APU), cartridges and mappers, the whole console (`nes.machine`), saving and restoring it (`nes.save-state`), and facts about the hardware (what each I/O register is, what's where in memory, which gamepad button is which). Also the things the emulators check as they run, all about the CPU's bus: breakpoints, the code/data log, and a count of the traffic. |
 | **Emulators** | `nes.emulator`, `nes.emulator.*` | One interface for "an NES the app can run" (`nes.emulator`), and its two implementations: jsnes, and our own console (`nes.emulator.machine`). |
 | **Inspection** | `nes.inspect.*` | Tools for looking inside a running game, as data: the routines found in the code/data log, names from a names file (`debug-info`), lenses and the game-specific ones (`lenses.*`), overlays, snapshots, text tables, comparing with jsnes, naming notes (`sound`), and decoding tiles, sprites and nametables. |
 | *browser below* | | |

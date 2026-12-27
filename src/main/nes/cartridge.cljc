@@ -31,6 +31,19 @@
   (prg [cart] "The program ROM, as a byte array (for changing it from outside).")
   (chr [cart] "The tile ROM or RAM, as a byte array."))
 
+(defprotocol Saved
+  "What a save state has to keep of a cartridge (see nes.save-state): what
+  the game can change. Not the ROM."
+  (writable [cart]
+    "The memories a game can write, by name: the arrays themselves, not
+    copies. :prg-ram, :nametables, :chr-ram if the tiles are in RAM, and
+    :banks if the mapper keeps its bank numbers in an array.")
+  (mapper-state [cart] "The rest of the mapper chip's registers, as a map.")
+  (set-mapper-state! [cart state] "Set them from a map `mapper-state` gave.")
+  (twin [cart]
+    "A copy that shares nothing with `cart` a game or anyone else can
+    change, ROM included. (A clock isn't copied: see `Clocked`.)"))
+
 ;; Mapper 0. Program ROM is 16 KB (appearing twice, at $8000 and $C000) or
 ;; 32 KB. Tiles are 8 KB of ROM, or of RAM if the header says there's no
 ;; CHR ROM. Some boards have 8 KB of RAM at $6000, so it's here too.
@@ -46,6 +59,13 @@
     (when (<= 0x6000 addr 0x7FFF) (bytes/put! prg-ram (- addr 0x6000) value)))
   (prg [_] prg-rom)
   (chr [_] chr-mem)
+  Saved
+  (writable [_] (assoc (memory/writable video) :prg-ram prg-ram))
+  (mapper-state [_] {})
+  (set-mapper-state! [_ _] nil)
+  (twin [_]
+    (let [chr (bytes/copy chr-mem)]
+      (Nrom. (bytes/copy prg-rom) (bytes/copy prg-ram) chr (memory/twin video chr))))
   memory/VideoMemory
   (video-read [_ addr] (memory/video-read video addr))
   (video-write! [_ addr value] (memory/video-write! video addr value)))
@@ -80,6 +100,13 @@
       (>= addr 0x6000) (bytes/put! prg-ram (- addr 0x6000) value)))
   (prg [_] prg-rom)
   (chr [_] chr-mem)
+  Saved
+  (writable [_] (assoc (memory/writable video) :prg-ram prg-ram))
+  (mapper-state [_] {:prg-bank bank})
+  (set-mapper-state! [_ m] (set! bank (:prg-bank m)))
+  (twin [_]
+    (let [chr (bytes/copy chr-mem)]
+      (Uxrom. (bytes/copy prg-rom) (bytes/copy prg-ram) chr (memory/twin video chr) bank)))
   memory/VideoMemory
   (video-read [_ addr] (memory/video-read video addr))
   (video-write! [_ addr value] (memory/video-write! video addr value)))
@@ -108,6 +135,13 @@
       (>= addr 0x6000) (bytes/put! prg-ram (- addr 0x6000) value)))
   (prg [_] prg-rom)
   (chr [_] chr-rom)
+  Saved
+  (writable [_] (assoc (memory/writable video) :prg-ram prg-ram))
+  (mapper-state [_] {:chr-bank bank})
+  (set-mapper-state! [_ m] (set! bank (:chr-bank m)))
+  (twin [_]
+    (let [chr (bytes/copy chr-rom)]
+      (Cnrom. (bytes/copy prg-rom) (bytes/copy prg-ram) chr (memory/twin video chr) bank)))
   memory/VideoMemory
   (video-read [_ addr]
     (if (< addr 0x2000)
@@ -223,6 +257,18 @@
       (>= addr 0x6000) (bytes/put! prg-ram (- addr 0x6000) value)))
   (prg [_] prg-rom)
   (chr [_] chr-mem)
+  Saved
+  (writable [_]
+    (cond-> {:prg-ram prg-ram :nametables nametables} chr-ram? (assoc :chr-ram chr-mem)))
+  (mapper-state [_]
+    {:shift shift :shifted shifted :control control
+     :chr0 chr0 :chr1 chr1 :prg-bank prg-bank :mirrors mirrors})
+  (set-mapper-state! [_ m]
+    (set! shift (:shift m)) (set! shifted (:shifted m)) (set! control (:control m))
+    (set! chr0 (:chr0 m)) (set! chr1 (:chr1 m)) (set! prg-bank (:prg-bank m)) (set! mirrors (:mirrors m)))
+  (twin [_]
+    (Mmc1. (bytes/copy prg-rom) (bytes/copy prg-ram) (bytes/copy chr-mem) chr-ram? (bytes/copy nametables)
+           shift shifted control chr0 chr1 prg-bank mirrors))
   Mirroring
   (mirroring [_] mirrors)
   memory/VideoMemory
@@ -378,6 +424,20 @@
       (>= addr 0x6000) (bytes/put! prg-ram (- addr 0x6000) value)))
   (prg [_] prg-rom)
   (chr [_] chr-mem)
+  Saved
+  (writable [_]
+    (cond-> {:prg-ram prg-ram :nametables nametables :banks banks} chr-ram? (assoc :chr-ram chr-mem)))
+  (mapper-state [_]
+    {:select select :mirrors mirrors :reload reload :counter counter :reload? reload?
+     :enabled? enabled? :irq irq :a12 a12 :low-since low-since})
+  (set-mapper-state! [_ m]
+    (set! select (:select m)) (set! mirrors (:mirrors m)) (set! reload (:reload m))
+    (set! counter (:counter m)) (set! reload? (:reload? m)) (set! enabled? (:enabled? m))
+    (set! irq (:irq m)) (set! a12 (:a12 m)) (set! low-since (:low-since m)))
+  (twin [_]
+    (Mmc3. (bytes/copy prg-rom) (bytes/copy prg-ram) (bytes/copy chr-mem) chr-ram? (bytes/copy nametables)
+           four-screen? (bytes/copy banks)
+           select mirrors reload counter reload? enabled? irq a12 low-since nil))
   Irq
   (irq-since [_] irq)
   (quiet-dots [_]

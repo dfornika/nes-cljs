@@ -49,7 +49,7 @@
 (defrecord APU
            [state     ; 32-bit words: the channels' (nes.apu.channels), then these below
             signal    ; floating-point numbers: the mixer's
-   waves])   ; bytes: each channel's last `wave-size` levels, for showing
+            waves])   ; bytes: each channel's last `wave-size` levels, for showing
 
 (def ^:const cpu-hz "CPU cycles per second (NTSC)." 1789773)
 
@@ -562,6 +562,28 @@
     (bytes/put-word! a MUTED (reduce bit-or 0 (map-indexed (fn [i id] (if (contains? ids id) (bit-shift-left 1 i) 0))
                                                            channel-ids)))
     (bytes/put-word! a CHANGED 1)))
+
+(def ^:private settings
+  "The numbers in `state` that say how we listen, not what the game did."
+  [SAMPLE-HZ MUTED RECORDING WAVE-AT])
+
+(defn restore!
+  "Put a copy of an APU's `state` and `signal` arrays back into `apu`. How
+  we're listening (the sample rate, muted channels, recording) stays as it
+  is now."
+  [apu state signal]
+  (let [a (st apu)
+        now (mapv #(bytes/word-at a %) settings)]
+    (bytes/copy-into! a state 0)
+    (bytes/copy-into! (:signal apu) signal 0)
+    (when-not (= now (mapv #(bytes/word-at a %) settings))
+      ;; the present signal, and when the next sample is due, may be wrong
+      (catch-up! a)
+      (bytes/put-word! a CHANGED 1)
+      (doseq [[i v] (map vector settings now)] (bytes/put-word! a i v)))))
+
+(defn sample-rate "How many samples a second `apu` makes." [apu]
+  (bytes/word-at (st apu) SAMPLE-HZ))
 
 (defn record-waves!
   "Start or stop keeping the channels' levels, for `wave`."

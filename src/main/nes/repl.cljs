@@ -24,6 +24,12 @@
     (diff a b)               ; which bytes changed?
     (search [a b] (fn [before after] (= after (inc before))))
 
+    (def then (save))        ; everything needed to carry on from here
+    ;; ...play on...
+    (restore! then)          ; and back
+    (what-if 60 :right :a)   ; a snapshot of the next second, if you held
+                             ; right and A (the game itself doesn't move)
+
     (break! :write 0x003F)   ; pause when the game writes $003F
     (break! 0xC123)          ; pause before running the instruction at $C123
     (why) (dis) (continue!)  ; why it stopped, the code there, and carry on
@@ -201,7 +207,7 @@
    (assert (some #{kind} bp/kinds) (str "kind is one of " bp/kinds))
    (let [[lo hi] (map #(some-> % sym) (if (vector? addr) addr [addr nil]))]
      (breaks/add-breakpoint! (cond-> (merge (select-keys opts [:value :when]) {:kind kind :addr lo})
-                                hi (assoc :end hi))))))
+                               hi (assoc :end hi))))))
 
 (defn breaks
   "The breakpoints, described."
@@ -322,6 +328,37 @@
     (println (str (name space) " " (hex addr 4) ": "
                   (hex before 2) " -> " (hex after 2)
                   "  (" (if (pos? delta) "+" "") delta ")"))))
+
+;; ---------------------------------------------------------------------------
+;; Save states
+
+(defn save
+  "The whole console right now, as a value `restore!` can go back to. (A
+  `snap` is for reading; this is for carrying on from.) It never changes,
+  so keep as many as you like. See nes.save-state."
+  []
+  (console/save-state))
+
+(defn restore!
+  "Go back to a state from `save`, in the same game. It carries on from
+  there, or stays paused there."
+  [state]
+  (console/restore-state! state))
+
+(defn what-if
+  "What the game would be like after `n` more frames holding `buttons`, as
+  a snapshot (for `look`, `diff`...). It's played on a copy of the console,
+  so the game on the page doesn't move, and neither do its sounds.
+
+    (diff (snap) (what-if 1))              ; what will the next frame change?
+    (look (what-if 60 :right :a))          ; a second of running and jumping"
+  [n & buttons]
+  (let [e (console/fork)
+        {:keys [header name sha1]} (:rom @db)]
+    (doseq [b emu/buttons]
+      ((if (some #{b} buttons) emu/button-down! emu/button-up!) e 1 b))
+    (dotimes [_ n] (emu/frame! e))
+    (snapshot/capture e (assoc header :name name :sha1 sha1))))
 
 (defn rom
   "The loaded ROM: its file name, SHA-1 (which lenses are matched by) and

@@ -69,9 +69,10 @@ committed to; pick whatever looks fun.
 - [ ] **Patch files** – save ROM changes as an IPS patch instead of a whole ROM
 - [x] **CHR ROM editing** – the Tiles tab's editor and `emu/tile-poke!` (ROM lenses still only
   change PRG ROM)
-- [ ] **Snapshot history** – keep the last few seconds of per-frame snapshots; ask
+- [ ] **Snapshot history** – keep the last few seconds of per-frame states (see Rewind); ask
   "when did $0075 last change?"
-- [ ] **Restore a snapshot** – needs full state (jsnes `toJSON`), not just memory
+- [x] **Restore a snapshot** – save states instead, which hold everything: `(save)`, `(restore! s)`
+  and `(what-if 60 :right)` at the REPL (`nes.save-state`, 2026-12-26). A snapshot is still for reading
 - [ ] **Finish the croom lens** – which card the pointer actually selects; whether
   poking tries-left shows on screen after the next miss
 
@@ -111,8 +112,25 @@ committed to; pick whatever looks fun.
 - [ ] **Name addresses yourself** – in any game, from the page or the REPL; kept per ROM
 - [ ] **Trace log** – record every instruction for N frames; search and diff it
 - [ ] **Memory editing and freezing** – poke values, lock a byte (like a Game Genie)
-- [ ] **Save states and rewind** – jsnes has `toJSON`/`fromJSON`; a timeline of
-  snapshots enables time travel and diffing two moments
+- [x] **Save states** – `nes.save-state`: save, restore and fork our whole console (not jsnes).
+  One state is 13-21 KB, and each shares what hasn't changed with the one before. A state for every
+  frame (`npm run bench:saves`): under 0.1 ms each, and a minute of them 12-30 MB, for Super Mario
+  Bros. 1 and 3, Zelda, Metroid and Kirby's Adventure
+- [ ] **Rewind** – keep a state for every frame of the last minute or so, and go back through them.
+  To show a frame, restore the state before it and run it: states kept every frame leave the picture
+  out. With a gamepad's analog triggers, how far L2/R2 are pressed sets the speed (the browser gives
+  0 to 1), back and forward
+- [ ] **Things that don't rewind** – as in *Braid*: a lens says which bytes are immune (a key, an enemy),
+  and those keep their present values when the rest goes back
+- [ ] **Edit the past** (with the toolkit's hot-swap) – change a game's code, replay the last few
+  seconds of buttons with it, and see the old path beside the new
+- [ ] **Splice one game into another** – Mega Man moving like Mario, SMB2's cast in SMB3, bouncing
+  fireballs for Mega Man, Link in SMB, an eight-way whip for Simon Belmont. Two ways:
+  - *puppeteer* (try this first): a second, hidden console runs the other game with the same buttons, and
+    every frame its values (Mario's speed) are copied into this one, by way of both games' lenses. The hard
+    part is telling the hidden game about walls and floors
+  - *splice*: move the routine into the ROM, on this game's variables, using the code log and the
+    disassemblies to find it and somewhere to put it; share it as an IPS patch, never a ROM
 - [ ] **Persist the watch list** per ROM in localStorage
 
 ## Code lenses: finding and naming subroutines
