@@ -49,8 +49,17 @@
           ;; The mapper number is split across two bytes: its low four
           ;; bits are the top half of flags 6, its high four bits are the
           ;; top half of flags 7.
+          ;;
+          ;; Except that in the 1990s, before flags 7 meant anything, a tool
+          ;; for copying ROMs signed its name in the unused bytes 7-15:
+          ;; "DiskDude!". Read as flags, the D ($44) turns mapper 1 into 65.
+          ;; The last four bytes should be zero, so if they aren't, someone
+          ;; has written there, and flags 7 can't be trusted. (In the newer
+          ;; NES 2.0 kind of header, they do have a meaning.)
+          nes2?     (= 2 (bit-and (bit-shift-right flags7 2) 3))
+          scribbled? (and (not nes2?) (some #(pos? (bytes/at bytes %)) (range 12 16)))
           mapper    (bit-or (bit-shift-right flags6 4)
-                            (bit-and flags7 0xF0))]
+                            (if scribbled? 0 (bit-and flags7 0xF0)))]
       {:prg-banks   prg-banks
        :prg-size    (* prg-banks prg-bank-size)
        :chr-banks   chr-banks
@@ -64,11 +73,11 @@
                           :else           :horizontal)
        :battery?    (bit? flags6 1)
        :trainer?    (bit? flags6 2)
-       :nes2?       (= 2 (bit-and (bit-shift-right flags7 2) 3))})))
+       :nes2?       nes2?})))
 
 (def mapper-names
   "Names of the most common mappers, by iNES mapper number."
-  {0 "NROM" 1 "MMC1" 2 "UxROM" 3 "CNROM" 4 "MMC3" 7 "AxROM"
+  {0 "NROM" 1 "MMC1" 2 "UxROM" 3 "CNROM" 4 "MMC3" 5 "MMC5" 7 "AxROM"
    9 "MMC2" 10 "MMC4" 11 "Color Dreams" 66 "GxROM"})
 
 (defn rom-hash

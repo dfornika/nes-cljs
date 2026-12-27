@@ -10,6 +10,7 @@
             [nes.app.current :as current]
             [zeropage.disasm :as disasm :refer [hex]]
             [zeropage.opcodes :as ops]
+            [nes.cartridge :as cart]
             [nes.cpu.reference :as ref]
             [nes.inspect.debug-info :as debug-info]
             [nes.ui.instructions :as instructions-view]
@@ -374,7 +375,7 @@
       (cond
         needs-jsnes?
         [:span "This cartridge is a type NES.cljs's own console doesn't have yet (mapper "
-         (get-in @db [:rom :header :mapper]) "; it has 0 to 4), so the game is running on jsnes, a JavaScript emulator."]
+         (get-in @db [:rom :header :mapper]) "; it has " cart/mapper-list "), so the game is running on jsnes, a JavaScript emulator."]
         (= which :nes-cljs)
         [:span "Our 6502 (" [:span {:style mono} "nes.cpu.core"] "), our PPU ("
          [:span {:style mono} "nes.ppu.core"] ", one dot at a time) and our sound chip ("

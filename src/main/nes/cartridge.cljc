@@ -13,8 +13,10 @@
   mapper 0 (NROM, the simplest: no switching), which is what every game
   made with cartridj is so far, mapper 1 (MMC1: switches everything,
   mirroring included), mapper 2 (UxROM: one switchable bank of
-  program ROM), mapper 3 (CNROM: switchable tiles) and mapper 4 (MMC3:
-  finer switching, and an interrupt partway down the picture).
+  program ROM), mapper 3 (CNROM: switchable tiles), mapper 4 (MMC3:
+  finer switching, and an interrupt partway down the picture) and mapper 7
+  (AxROM: all of the program at once, and one screen of background or the
+  other).
 
   See https://www.nesdev.org/wiki/Mapper"
   (:refer-clojure :exclude [load])
@@ -296,6 +298,63 @@
                  (+ (bit-and chr0 0x1E) (bit-shift-right addr 12)))]
       (+ (* (mod bank banks) 0x1000) (bit-and addr 0x0FFF)))))
 
+;; Mapper 7, the AxROM boards (Battletoads, Marble Madness, Wizards &
+;; Warriors). One register, written anywhere from $8000 up:
+;;
+;;   ---NPPPP   PPPP  which 32 KB of program ROM fills $8000-$FFFF
+;;              N     which 1 KB of nametable RAM all four nametables show
+;;
+;; Nothing stays put when the bank switches, not even the interrupt
+;; vectors, so these games keep a copy of the switching code and the
+;; vectors in every bank. With a single screen of background there's no
+;; next screen to scroll into: the game redraws the edges as it goes, or
+;; keeps a second picture in the other 1 KB and flips to it. Tiles are 8 KB
+;; of RAM.
+;;
+;; (Some of these boards have bus conflicts, as for UxROM. Left out, as in
+;; jsnes. The boards have no RAM at $6000 either; it's here as it is on the
+;; other cartridges, and the games don't look.)
+;;
+;; See https://www.nesdev.org/wiki/AxROM
+(deftype Axrom [prg-rom prg-ram chr-mem chr-ram? nametables
+                ^:mutable ^:unsynchronized-mutable bank
+                ^:mutable ^:unsynchronized-mutable mirrors]
+  Cartridge
+  (cpu-read [this addr]
+    (cond
+      (>= addr 0x8000) (bytes/at prg-rom (prg-offset this addr))
+      (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
+      :else nil))
+  ;; (the `mod` is of the whole offset, so 16 KB of program appears twice)
+  (prg-offset [_ addr]
+    (mod (+ (* bank 0x8000) (- addr 0x8000)) (bytes/size prg-rom)))
+  (cpu-write! [_ addr value]
+    (cond
+      (>= addr 0x8000) (do (set! bank (bit-and value 0x0F))
+                           (set! mirrors (if (bit-test value 4) :single-screen-b :single-screen)))
+      (>= addr 0x6000) (bytes/put! prg-ram (- addr 0x6000) value)))
+  (prg [_] prg-rom)
+  (chr [_] chr-mem)
+  Saved
+  (writable [_]
+    (cond-> {:prg-ram prg-ram :nametables nametables} chr-ram? (assoc :chr-ram chr-mem)))
+  (mapper-state [_] {:prg-bank bank :mirrors mirrors})
+  (set-mapper-state! [_ m] (set! bank (:prg-bank m)) (set! mirrors (:mirrors m)))
+  (twin [_]
+    (Axrom. (bytes/copy prg-rom) (bytes/copy prg-ram) (bytes/copy chr-mem) chr-ram? (bytes/copy nametables)
+            bank mirrors))
+  Mirroring
+  (mirroring [_] mirrors)
+  memory/VideoMemory
+  (video-read [_ addr]
+    (if (< addr 0x2000)
+      (bytes/at chr-mem addr)
+      (bytes/at nametables (memory/nametable-offset mirrors addr))))
+  (video-write! [_ addr value]
+    (if (< addr 0x2000)
+      (when chr-ram? (bytes/put! chr-mem addr value))
+      (bytes/put! nametables (memory/nametable-offset mirrors addr) value))))
+
 ;; ---------------------------------------------------------------------------
 ;; Cartridges that interrupt the CPU, and need to know the time
 
@@ -495,7 +554,15 @@
                (= mirroring :four-screen) (let [b (bytes/make 8)] (bytes/put! b 7 1) b)
                0 mirroring 0 0 false false -1 0 0 nil))
    2 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Uxrom prg-rom prg-ram chr-mem video 0))
-   3 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Cnrom prg-rom prg-ram chr-mem video 0))})
+   3 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Cnrom prg-rom prg-ram chr-mem video 0))
+   ;; (the header's mirroring means nothing here)
+   7 (fn [{:keys [prg-rom prg-ram chr-mem chr-ram?]}]
+       (->Axrom prg-rom prg-ram chr-mem chr-ram? (bytes/make 0x800) 0 :single-screen))})
+
+(def mapper-list
+  "The mappers this console has, in words: \"0, 1 and 2\"."
+  (let [[last-one & others] (reverse (sort (keys mappers)))]
+    (str (apply str (interpose ", " (reverse others))) " and " last-one)))
 
 (defn supported?
   "Can this console run a cartridge with this mapper?"
@@ -511,9 +578,7 @@
         make (or (mappers mapper)
                  (throw (ex-info (str "Mapper " mapper " (" (get rom/mapper-names mapper "unknown")
                                       ") isn't in NES.cljs's console yet: only mappers "
-                                      (let [[last-one & others] (reverse (sort (keys mappers)))]
-                                        (str (apply str (interpose ", " (reverse others))) " and " last-one))
-                                      ". jsnes can run it.")
+                                      mapper-list ". jsnes can run it.")
                                  {:mapper mapper})))
         start (+ 16 (if trainer? 512 0))
         prg-rom (bytes/make prg-size)

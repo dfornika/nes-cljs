@@ -78,3 +78,13 @@
     (is (= {0 0 1 0} (routines/fixed-regions 16384 16384 nil))))
   (testing "big games: the top 16 KB is assumed to be the last bank"
     (is (= {1 (- 262144 16384)} (routines/fixed-regions 262144 16384 nil)))))
+
+(deftest one-32-kb-bank-at-a-time
+  ;; AxROM (mapper 7): a bank fills $8000-$FFFF, so a call from its top half
+  ;; to its bottom half stays inside it
+  (let [prg (bytes/make 0x10000)
+        put! (fn [at & bs] (doseq [[i b] (map-indexed vector bs)] (bytes/put! prg (+ at i) b)))]
+    (put! 0xC000 0x20 0x00 0x90 0x60)                ; in bank 1, $C000: JSR $9000, RTS
+    (put! 0x9000 0x60)                               ; and $9000: RTS
+    (put! 0xFFFA 0x00 0xC0 0x00 0xC0 0x00 0xC0)      ; the vectors: $C000
+    (is (= #{0xC000 0x9000} (set (keys (by-offset (routines/find-routines prg 7 nil 16))))))))

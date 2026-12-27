@@ -164,6 +164,23 @@
       "Step frame"]
      [:button {:on-click console/reset-console! :disabled (not loaded?)} "Reset"]]))
 
+(defn- why-no-rewind
+  "Why the Rewind button is greyed out. (Written on the page: on a phone
+  there's no pointing at a button to read its title.)"
+  []
+  (let [{:keys [status needs-jsnes?]} @db
+        mapper (get-in @db [:rom :header :mapper])]
+    (when (and (contains? #{:running :paused :crashed} status)
+               (not (rewind/available? (current/emulator-instance))))
+      [:div {:class "no-rewind" :style {:font-size "12px" :color "#57606a"}}
+       (if needs-jsnes?
+         (str "No rewind for this game: its cartridge is a type NES.cljs's own console doesn't have yet ("
+              (rom/mapper-names mapper (str "mapper " mapper)) "), so it's running on jsnes.")
+         [:<> "No rewind on jsnes. "
+          [:button {:on-click #(console/run-on! :nes-cljs)
+                    :title "Starts the game again, from power on"}
+           "Run it on NES.cljs's own console"]])])))
+
 (defn- sound-and-speed []
   (let [on? (sound/on?)
         speed (console/speed)]
@@ -473,6 +490,7 @@
         [break-notice]
         [:div {:class "console-buttons"}
          [controls]
+         [why-no-rewind]
          [sound-and-speed]
          [overlay-view/chooser]]
         (when slow

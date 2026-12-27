@@ -84,10 +84,38 @@
       (memory/video-write! c 0x2005 9)
       (is (= 9 (memory/video-read c 0x2005))))))
 
+(deftest axrom
+  (let [c (cart/load (ines 8 0 0x71))]            ; mapper 7: 128 KB of program, CHR RAM
+    (testing "at power on: the first 32 KB, and the first screen, whatever the header says"
+      (is (= [0 1] [(cart/cpu-read c 0x8000) (cart/cpu-read c 0xC000)]))
+      (is (= :single-screen (cart/current-mirroring c :vertical))))
+    (testing "writing a bank number anywhere from $8000 switches all 32 KB, vectors too"
+      (cart/cpu-write! c 0x8000 2)
+      (is (= [4 5] [(cart/cpu-read c 0x8000) (cart/cpu-read c 0xC000)]))
+      (is (= [0x10000 0x17FFF] [(cart/prg-offset c 0x8000) (cart/prg-offset c 0xFFFF)]))
+      (cart/cpu-write! c 0xFFFF 3)
+      (is (= [6 7] [(cart/cpu-read c 0x8000) (cart/cpu-read c 0xC000)])))
+    (testing "a bank number past the end wraps round"
+      (cart/cpu-write! c 0x8000 5)
+      (is (= [2 3] [(cart/cpu-read c 0x8000) (cart/cpu-read c 0xC000)])))
+    (testing "all four nametables show one screen; bit 4 picks which"
+      (cart/cpu-write! c 0x8000 0)
+      (memory/video-write! c 0x2005 7)
+      (cart/cpu-write! c 0x8000 0x10)
+      (is (= :single-screen-b (cart/current-mirroring c :vertical)))
+      (is (= 0 (cart/cpu-read c 0x8000)) "and isn't part of the bank number")
+      (memory/video-write! c 0x2C05 9)
+      (is (= [9 9 9 9] (map #(memory/video-read c %) [0x2005 0x2405 0x2805 0x2C05])))
+      (cart/cpu-write! c 0x8000 0)
+      (is (= [7 7 7 7] (map #(memory/video-read c %) [0x2005 0x2405 0x2805 0x2C05]))))
+    (testing "the tiles are RAM"
+      (memory/video-write! c 0x10 7)
+      (is (= 7 (memory/video-read c 0x10))))))
+
 (deftest other-mappers
-  (is (thrown-with-msg? #?(:clj Exception :cljs js/Error) #"Mapper 7 \(AxROM\).*only mappers 0, 1, 2, 3 and 4"
-        (cart/load (bytes/from (concat [0x4E 0x45 0x53 0x1A 1 1 0x70 0 0 0 0 0 0 0 0 0]
-                                       (repeat (+ 0x4000 0x2000) 0)))))))
+  (is (thrown-with-msg? #?(:clj Exception :cljs js/Error) #"Mapper 9 \(MMC2\).*only mappers 0, 1, 2, 3, 4 and 7"
+                        (cart/load (bytes/from (concat [0x4E 0x45 0x53 0x1A 1 1 0x90 0 0 0 0 0 0 0 0 0]
+                                                       (repeat (+ 0x4000 0x2000) 0)))))))
 
 (defn- mmc1-write!
   "Load `value` into the MMC1 register at `addr` the way a game does: five

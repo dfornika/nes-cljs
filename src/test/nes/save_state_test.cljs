@@ -45,6 +45,9 @@
    ;; an NROM game is a CNROM one that never switches: only the header changes
    ["CNROM" #(let [f (sample/rom "star-run")] (aset f 6 (bit-or 0x30 (bit-and (aget f 6) 0x0F))) f)
     [[30 #{}] [5 #{:start}] [30 #{:right}]]]
+   ;; and star-run as AxROM: one 32 KB bank, but one screen of background
+   ["AxROM" #(let [f (sample/rom "star-run")] (aset f 6 (bit-or 0x70 (bit-and (aget f 6) 0x0F))) f)
+    [[30 #{}] [5 #{:start}] [30 #{:right}]]]
    ["MMC1" #(file "test-roms/instr_misc/instr_misc.nes") [[40 #{}]]]
    ["MMC3" #(file "test-roms/mmc3_test_2/4-scanline_timing.nes") [[12 #{}]]]
    ["sampled sound" #(file "test-roms/apu_test/7-dmc_basics.nes") [[10 #{}]]]])
