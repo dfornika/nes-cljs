@@ -1,7 +1,7 @@
 (ns nes.emulator.machine
   "An `Emulator` backed by NES.cljs's own console (nes.machine): our CPU,
   our PPU, our sound chip, and the cartridge types in nes.cartridge
-  (mappers 0 to 4).
+  (the commonest mappers).
 
   It does what nes.emulator.jsnes does, through the same protocols, so the
   app can use either. Only jsnes has the other mappers so far."

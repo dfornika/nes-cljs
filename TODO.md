@@ -302,6 +302,13 @@ played. So combine them.
       - [ ] Not yet tried on a real MMC3 game; jsnes's MMC3 interrupts come on other lines
         (it counts at the end of each line), so "Check against jsnes" will flag status bars
       - [ ] $A001 (turning the RAM at $6000 off, or read-only) is ignored, as in jsnes
+    - [x] **Mapper 7 (AxROM)** (2026-12-27) – `nes.cartridge/Axrom`: 32 KB program banks and one
+      screen of background or the other (Battletoads, Marble Madness, Cobra Triangle).
+      `nes.machine-test` assembles a program that uses both and compares it with jsnes
+    - [x] **Headers signed "DiskDude!"** (2026-12-27) – an old ROM tool's signature in the
+      header's unused bytes turned mapper 1 into 65; `nes.rom/parse-header` ignores it
+    - [ ] Next, the simplest first: 66 (GxROM: Super Mario Bros. / Duck Hunt), 5 (MMC5:
+      Castlevania III, a big one), 11 (Color Dreams), 9 (MMC2: Punch-Out!!)
   - [x] **Sound: the APU** (2026-12-24) – `nes.apu.core` and `nes.apu.channels`, `.cljc`, a
     CPU cycle at a time: two pulses, triangle, noise, the sample channel (its DMA holds the
     CPU, and takes turns with sprite DMA, in `nes.machine/dma-cycle!`), the frame counter and
@@ -332,8 +339,8 @@ played. So combine them.
   garbage; nametable starts worked out once; sprites looked for only near a tile that has one.
   In Chromium slowed 4x, 59 screen refreshes a second (was 11)
   - [ ] What's left is spread thin. The live Schematic still slows a 4x-slowed browser a lot
-- [x] **Our console is the default** (2026-12-24). jsnes runs cartridges ours can't (mappers past
-  4), and is offered when a device can't keep up (`nes.app.pace`). In Chromium slowed 4x, ours gets
+- [x] **Our console is the default** (2026-12-24). jsnes runs cartridges ours can't (see
+  `nes.cartridge/mappers`), and is offered when a device can't keep up (`nes.app.pace`). In Chromium slowed 4x, ours gets
   about 40 fps and jsnes 60
   - [x] So that jsnes isn't needed for them: our console's own bus monitor (the Schematic's live
     traffic) and code/data log (the Code tab, `nes.code-recorder`), both 2026-12-25. Every tab works
@@ -580,7 +587,7 @@ a JVM emulator could reuse it one day.
 - [ ] **Views: what to show, separately from how** – so another front end (HumbleUI?) can
   reuse the rows of the disassembly, the stack, the lens values, the schematic's layout
 - [ ] A JVM emulator needs `nes.machine`, which is still `.cljs`. Our own PPU (`nes.ppu.*`),
-  sound chip (`nes.apu.*`) and mappers 0-4 (`nes.cartridge`) are all `.cljc`
+  sound chip (`nes.apu.*`) and mappers 0-4 and 7 (`nes.cartridge`) are all `.cljc`
 
 ## Housekeeping
 
