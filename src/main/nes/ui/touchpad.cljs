@@ -10,6 +10,8 @@
   (:require [clojure.set :as set]
             [reagent.core :as r]
             [nes.app.console :as console]
+            [nes.app.current :as current]
+            [nes.app.rewind :as rewind]
             [nes.app.state :refer [db]]))
 
 (def ^:private storage-key "nes-cljs.touch-controls")
@@ -65,12 +67,20 @@
         #{(keyword b)}
         #{}))))
 
+(defn- press!
+  "Button `b` is down, or up: one of player 1's, or :rewind."
+  [b down?]
+  (cond
+    (= b :rewind) (rewind/press! :touch :back down?)
+    down? (console/button-down! 1 b)
+    :else (console/button-up! 1 b)))
+
 (defn- update-buttons! []
   (let [now (apply set/union #{} (map :buttons (vals @fingers)))
         before @held
         pressed (set/difference now before)]
-    (doseq [b pressed] (console/button-down! 1 b))
-    (doseq [b (set/difference before now)] (console/button-up! 1 b))
+    (doseq [b pressed] (press! b true))
+    (doseq [b (set/difference before now)] (press! b false))
     ;; a short buzz for each new press, on phones that can
     (when (and (seq pressed) (exists? js/navigator.vibrate))
       (try (.vibrate js/navigator 12) (catch :default _ nil)))
@@ -143,7 +153,9 @@
           [dpad]
           [:div {:class "tp-middle"}
            [button :select "SELECT" "tp-pill"]
-           [button :start "START" "tp-pill"]]
+           [button :start "START" "tp-pill"]
+           (when (rewind/available? (current/emulator-instance))
+             [button :rewind "◀◀ REWIND" "tp-pill"])]
           [:div {:class "tp-ab"}
            [button :b "B" "tp-round"]
            [button :a "A" "tp-round tp-a"]]]

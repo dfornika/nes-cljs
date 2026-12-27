@@ -206,6 +206,68 @@ try {
     check(true, `Star Run: running right moves the camera (x ${moved})`);
   });
 
+  await step('rewind', async () => {
+    // Star Run has just run right (above). Its camera's place says where in
+    // the level we are.
+    const row = name => page.locator('tr', {has: page.locator(`td:text-is("${name}")`)});
+    const camera = async () => parseInt((await row('camera').locator('td').nth(2).textContent()).match(/\d+/)[0]);
+    const notice = () => page.locator('.time-notice').textContent();
+    const gone = async () => await page.locator('.time-notice').count() === 0;
+    const c0 = await camera();
+    await page.keyboard.down('r');
+    await until(async () => (await notice()).startsWith('◀◀'));
+    const c1 = await until(async () => { const c = await camera(); return c < c0 - 10 && c + 1; }, 20000);
+    await page.keyboard.up('r');
+    await until(gone);
+    check(true, `holding R rewinds Star Run (camera ${c0} → ${c1 - 1})`);
+    // and the game plays on from there
+    await page.keyboard.down('ArrowRight');
+    await until(async () => await camera() > c1 + 10);
+    await page.keyboard.up('ArrowRight');
+    check(true, 'letting go plays on from there');
+
+    // the button on the page
+    const button = await page.locator('button:text-is("◀◀ Rewind")').boundingBox();
+    const c2 = await camera();
+    await page.mouse.move(button.x + 10, button.y + 10);
+    await page.mouse.down();
+    await until(async () => await camera() < c2 - 5);
+    await page.mouse.up();
+    await until(gone);
+    check(true, 'and so does holding the Rewind button');
+
+    // a gamepad, paused: how far the trigger is pressed sets the speed
+    await page.click('button:text-is("Pause")');
+    await page.evaluate(() => {
+      window.pad = {index: 0, id: 'pretend pad', connected: true, mapping: 'standard', axes: [0, 0, 0, 0],
+                    buttons: Array.from({length: 17}, () => ({pressed: false, value: 0}))};
+      navigator.getGamepads = () => [window.pad];
+    });
+    const squeeze = (button, value) => page.evaluate(([b, v]) => { window.pad.buttons[b] = {pressed: v > 0, value: v}; }, [button, value]);
+    const speed = async () => parseFloat((await notice()).match(/([\d.]+)×/)[1]);
+    const back = async () => parseFloat((await notice()).match(/([\d.]+) s back/)[1]);
+    await squeeze(6, 0.15);
+    const slow = await until(speed);
+    await squeeze(6, 1);
+    const fast = await until(async () => { const s = await speed(); return s > slow && s; });
+    const b0 = await until(async () => { const b = await back(); return b > 0.5 && b; });
+    await squeeze(6, 0);
+    await until(gone);
+    check(slow < 0.5 && fast === 8, `a gentle L2 rewinds at ${slow}×, a full one at ${fast}×`);
+    await squeeze(7, 0.6);
+    await until(async () => (await notice()).startsWith('▶▶') && await back() < b0);
+    await squeeze(7, 0);
+    await until(gone);
+    check(await page.locator('button:text-is("Run")').isEnabled(), 'R2 goes forward again, and the game stays paused');
+    await page.click('button:text-is("Run")');
+    await squeeze(7, 1);
+    await until(async () => await speed() === 4);
+    await squeeze(7, 0);
+    await until(gone);
+    check(true, 'and while it runs, R2 fast-forwards');
+    await page.evaluate(() => { navigator.getGamepads = () => []; });
+  });
+
   await step('lenses for zipped games, and other versions', async () => {
     // The zip here is stored, not compressed: the format's plainest kind.
     const zip = (name, data) => {

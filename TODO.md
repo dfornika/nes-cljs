@@ -116,10 +116,12 @@ committed to; pick whatever looks fun.
   One state is 13-21 KB, and each shares what hasn't changed with the one before. A state for every
   frame (`npm run bench:saves`): under 0.1 ms each, and a minute of them 12-30 MB, for Super Mario
   Bros. 1 and 3, Zelda, Metroid and Kirby's Adventure
-- [ ] **Rewind** – keep a state for every frame of the last minute or so, and go back through them.
-  To show a frame, restore the state before it and run it: states kept every frame leave the picture
-  out. With a gamepad's analog triggers, how far L2/R2 are pressed sets the speed (the browser gives
-  0 to 1), back and forward
+- [x] **Rewind** – hold R, ◀◀ Rewind or L2 to go back, up to a minute, and let go to play on from there;
+  while paused, back and forward (F, ▶▶, R2) through the frames played. Running, forward is fast-forward.
+  Analog triggers set the speed by how far they're pressed: 0.25x to 8x (`nes.app.rewind`,
+  `nes.app.shuttle`, 2026-12-26)
+- [ ] **Rewind follow-ups** – sound, played backwards; a timeline to drag; a gamepad with a different layout;
+  the toolkit's hot-swap should call `rewind/clear!` (or `jumped!`), as the variables may have moved
 - [ ] **Things that don't rewind** – as in *Braid*: a lens says which bytes are immune (a key, an enemy),
   and those keep their present values when the rest goes back
 - [ ] **Edit the past** (with the toolkit's hot-swap) – change a game's code, replay the last few

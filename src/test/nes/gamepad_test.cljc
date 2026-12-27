@@ -22,6 +22,10 @@
   (testing "small movements are ignored"
     (is (= #{} (gp/pressed-buttons (buttons) [0.3 -0.2])))))
 
+(deftest front-triggers
+  (is (= {:back 0.3 :forward 1} (gp/triggers [0 0 0 0 0 0 0.3 1 0])))
+  (is (= {:back 0 :forward 0} (gp/triggers [0 1])) "a pad without them"))
+
 (deftest short-button-lists
   ;; some gamepads report fewer buttons than the standard 17
   (is (= #{:a} (gp/pressed-buttons [false true] []))))

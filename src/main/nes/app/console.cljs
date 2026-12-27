@@ -17,6 +17,7 @@
             [nes.app.checking :as checking]
             [nes.app.current :as current]
             [nes.app.pace :as pace]
+            [nes.app.rewind :as rewind]
             [nes.app.screen :as screen]
             [nes.app.sound :as sound]
             [nes.app.state :refer [db]]
@@ -112,7 +113,7 @@
 
 (defonce ^:private clock (atom {:last-ts nil :behind-ms 0 :raf-id nil}))
 
-(declare tick)
+(declare tick paused-tick)
 
 (defn- schedule! []
   ;; Call `tick` through its name (not as a captured value) so hot
@@ -133,6 +134,9 @@
 
 (defonce ^:private sound-live? (atom true))
 
+;; Is fast-forward held? (See `rewinding`, below.)
+(defonce ^:private hurrying? (atom false))
+
 (defn speed [] (or (:speed @db) 1))
 
 (defn set-speed!
@@ -144,7 +148,7 @@
   s)
 
 (defn- on-audio-sample [left right]
-  (when @sound-live? (audio/on-sample! left right)))
+  (when (and @sound-live? (not @hurrying?)) (audio/on-sample! left right)))
 
 ;; Something to call before each batch of frames, to read gamepads. Set by
 ;; nes.app.input (which depends on this namespace, so can't be called directly).
@@ -209,37 +213,145 @@
   (save! slow-ok-key "yes")
   (swap! db dissoc :slow))
 
+;; The last few instructions run with Step instruction (decoded, see
+;; zeropage.disasm), oldest first, so the CPU tab can show where you've just
+;; been. Anything else that runs the game (Run, Step frame...) empties it:
+;; too much has happened since to call them 'the last few'.
+(defonce recent-steps (r/atom []))
+
+(def recent-steps-kept 3)
+
+;; ---------------------------------------------------------------------------
+;; Rewinding
+;;
+;; While a rewind control is held (nes.app.rewind), the loop goes through the
+;; frames already played instead of running new ones. When it's let go, a
+;; running game plays on from there; a paused one stays there. A paused game
+;; can go forward again too, up to the last frame that was played. In a
+;; running game, forward means fast-forward.
+
+;; While moving: {:last-ts, :part} (:part of a frame still to move)
+(defonce ^:private travel (atom nil))
+
+(defn- stop-travelling! []
+  (when @travel
+    (reset! travel nil)
+    (reset! rewind/status nil)
+    (refresh-inspectors!)))
+
+(defn- travel!
+  "Move through the frames already played, at `speed` (negative is back)."
+  [ts speed]
+  (let [e (current/emulator-instance)
+        {:keys [last-ts part]} @travel
+        part (if last-ts
+               (+ part (/ (* speed (- ts last-ts)) frame-ms))
+               ;; just pressed: one frame straight away, so a tap is a step
+               (if (neg? speed) -1 1))
+        n (js/Math.trunc part)]
+    (when-not last-ts
+      (checking/stop! "the game was rewound")
+      (audio/clear!))
+    (when (and (not (zero? n)) (rewind/move! e n screen/draw!))
+      (reset! recent-steps [])
+      ;; whatever stopped it hasn't happened yet
+      (when (or (:break @db) (= :crashed (:status @db)))
+        (swap! db (fn [d] (cond-> (assoc d :break nil)
+                            (= :crashed (:status d)) (assoc :status :paused :error nil)))))
+      (when (seq (:overlays @db)) (swap! current/frame-tick inc))
+      (when (>= (- ts @last-inspect) inspect-interval-ms)
+        (reset! last-inspect ts)
+        (refresh-inspectors!)))
+    (reset! travel {:last-ts ts :part (- part n)})
+    (reset! rewind/status {:speed speed :frames-back (rewind/frames-back)})))
+
+(defn- hurry!
+  "Fast-forward is held (`on?`), or not."
+  [on? speed]
+  (when (not= on? @hurrying?)
+    (reset! hurrying? on?)
+    (audio/clear!)
+    (reset! rewind/status nil))
+  (when on? (reset! rewind/status {:speed speed})))
+
+(defonce ^:private paused-raf (atom nil))
+
+(defn- schedule-paused! []
+  ;; only ever one waiting, however quickly the game stops and starts
+  (some-> @paused-raf js/cancelAnimationFrame)
+  (reset! paused-raf (js/requestAnimationFrame (fn [ts] (paused-tick ts)))))
+
+(defn- paused-tick
+  "The loop while the game is paused (or has crashed): only the rewind
+  controls do anything."
+  [ts]
+  (when (#{:paused :crashed} (:status @db))
+    (hurry! false nil)
+    (when-let [poll @input-poller] (poll))
+    (let [speed (if (rewind/available? (current/emulator-instance)) (rewind/speed ts false) 0)]
+      (if (zero? speed) (stop-travelling!) (travel! ts speed)))
+    (schedule-paused!)))
+
+;; Start it whenever the game stops, whatever stopped it
+(defonce ^:private paused-loop
+  (add-watch db ::paused-loop
+             (fn [_ _ {was :status} {now :status}]
+               (when (and (#{:paused :crashed} now) (not (#{:paused :crashed} was)))
+                 (schedule-paused!)))))
+
+(defn run-frame!
+  "Run one frame of the game on the page's emulator, `e`, and remember it
+  for rewinding. Returns nil, or a breakpoint hit (as nes.emulator/frame!)."
+  [e]
+  (or (emu/frame! e)
+      (do (rewind/remember! e) nil)))
+
 ;; ---------------------------------------------------------------------------
 ;; The loop
 
+(declare run-frames!)
+
 (defn- tick [ts]
   (when (running?)
-    (let [{:keys [last-ts behind-ms]} @clock
-          s (speed)
-          elapsed (* s (if last-ts (- ts last-ts) frame-ms))
-          behind (min (+ behind-ms elapsed) (* max-frames-per-tick (max 1 s) frame-ms))
-          frames (js/Math.floor (/ behind frame-ms))
-          e (current/emulator-instance)]
-      (try
-        (when-let [poll @input-poller] (poll))
-        (if-let [hit (loop [n frames]
-                       (when (pos? n)
-                         (or (emu/frame! e)
-                             (when (checking/check-frame!) :differs)
-                             (recur (dec n)))))]
-          (if (= hit :differs) (stop-at-difference!) (stop-at-breakpoint! hit))
-          (do
-            (when (and (pos? frames) (seq (:overlays @db)))
-              (swap! current/frame-tick inc))
-            (when (>= (- ts @last-inspect) inspect-interval-ms)
-              (reset! last-inspect ts)
-              (refresh-inspectors!))
-            (watch-pace! ts frames)
-            (swap! clock assoc :last-ts ts :behind-ms (- behind (* frames frame-ms)))
-            (schedule!)))
-        (catch :default err
-          (js/console.error err)
-          (swap! db assoc :status :crashed :error (ex-message err)))))))
+    (try
+      (when-let [poll @input-poller] (poll))
+      (let [held (rewind/speed ts true)]
+        (if (and (neg? held) (rewind/available? (current/emulator-instance)))
+          (do (hurry! false nil)
+              (travel! ts held)
+              (swap! clock assoc :last-ts nil :behind-ms 0)
+              (schedule!))
+          (do (stop-travelling!)
+              (hurry! (pos? held) held)
+              (run-frames! ts (if (pos? held) (max held (speed)) (speed))))))
+      (catch :default err
+        (js/console.error err)
+        (swap! db assoc :status :crashed :error (ex-message err))))))
+
+(defn- run-frames!
+  "Run as many frames as have come due by time `ts`, at `s` times normal
+  speed."
+  [ts s]
+  (let [{:keys [last-ts behind-ms]} @clock
+        elapsed (* s (if last-ts (- ts last-ts) frame-ms))
+        behind (min (+ behind-ms elapsed) (* max-frames-per-tick (max 1 s) frame-ms))
+        frames (js/Math.floor (/ behind frame-ms))
+        e (current/emulator-instance)]
+    (if-let [hit (loop [n frames]
+                   (when (pos? n)
+                     (or (run-frame! e)
+                         (when (checking/check-frame!) :differs)
+                         (recur (dec n)))))]
+      (if (= hit :differs) (stop-at-difference!) (stop-at-breakpoint! hit))
+      (do
+        (when (and (pos? frames) (seq (:overlays @db)))
+          (swap! current/frame-tick inc))
+        (when (>= (- ts @last-inspect) inspect-interval-ms)
+          (reset! last-inspect ts)
+          (refresh-inspectors!))
+        (when-not @hurrying? (watch-pace! ts frames))
+        (swap! clock assoc :last-ts ts :behind-ms (- behind (* frames frame-ms)))
+        (schedule!)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Controls
@@ -249,14 +361,6 @@
   (when (running?) (swap! db assoc :status :paused))
   (audio/clear!)
   (refresh-inspectors!))
-
-;; The last few instructions run with Step instruction (decoded, see
-;; zeropage.disasm), oldest first, so the CPU tab can show where you've just
-;; been. Anything else that runs the game (Run, Step frame...) empties it:
-;; too much has happened since to call them 'the last few'.
-(defonce recent-steps (r/atom []))
-
-(def recent-steps-kept 3)
 
 (defn resume! []
   (when (and (current/emulator-instance) (#{:paused} (:status @db)))
@@ -289,7 +393,7 @@
   paused."
   []
   (while-paused! (fn [e]
-                   (if-let [hit (emu/frame! e)]
+                   (if-let [hit (run-frame! e)]
                      (do (breaks/count-hit! hit)
                          (checking/stop! "a breakpoint stopped the game partway through a frame")
                          (swap! db assoc :break hit))
@@ -328,6 +432,7 @@
   (checking/stop! "Reset was pressed")
   (when-let [e (current/emulator-instance)]
     (emu/press-reset! e)
+    (rewind/jumped!)
     (reset! recent-steps [])
     (refresh-inspectors!)
     (when (= :crashed (:status @db))
@@ -352,6 +457,7 @@
   :rom writes patch the cartridge. Returns the writes that worked."
   [writes]
   (checking/stop! "memory was changed by hand")
+  (rewind/jumped!)
   (when-let [e (current/emulator-instance)]
     (let [done (filterv (fn [{:keys [space addr value]}]
                           (case space
@@ -372,6 +478,7 @@
   memory), or nil if nothing was written. See emu/tile-poke!."
   [writes]
   (checking/stop! "tiles were changed by hand")
+  (rewind/jumped!)
   (when-let [e (current/emulator-instance)]
     (let [results (doall (keep (fn [[addr value]] (emu/tile-poke! e addr value)) writes))
           in-rom (count (filter #{:rom} results))]
@@ -422,6 +529,7 @@
       (throw (ex-info "That state is from another game." {:state (:rom state)})))
     (checking/stop! "the game went back to a saved state")
     (emu/restore-state! e state)
+    (rewind/jumped!)
     (reset! recent-steps [])
     (audio/clear!)
     (when (= :crashed (:status @db)) (swap! db assoc :status :paused :error nil))
@@ -470,6 +578,7 @@
         (emu/log-code! e @code-logging?)
         (emu/use-cpu! e @cpu-choice)
         (current/set-emulator! e)
+        (rewind/clear!)
         (reset! recent-steps [])
         (swap! db assoc
                :rom {:name rom-name :size (.-length bytes) :header header
@@ -484,6 +593,7 @@
       (catch :default err
         (screen/clear!)
         (current/set-emulator! nil)
+        (rewind/clear!)
         (swap! db assoc :rom nil :status :empty
                :error (str "Couldn't load " rom-name ": " (ex-message err)))))
     (swap! db assoc :error (str rom-name " isn't an iNES (.nes) file."))))

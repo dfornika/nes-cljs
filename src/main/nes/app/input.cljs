@@ -6,6 +6,8 @@
   animation frame and tell the emulator about anything that changed.
   The first gamepad plays as player 1, the second as player 2."
   (:require [nes.app.console :as console]
+            [nes.app.rewind :as rewind]
+            [nes.app.shuttle :as shuttle]
             [nes.gamepad :as gp :refer [pressed-buttons]]
             [nes.app.state :refer [db]]))
 
@@ -31,13 +33,20 @@
    "KeyO"       [2 :start]
    "KeyU"       [2 :select]})
 
+(def rewind-keys
+  "Keys to hold that go through time, not to the game (see nes.app.rewind)."
+  {"KeyR" :back
+   "KeyF" :forward})
+
 (def key-legend
   "For the Controls panel: [button-label player-1-keys player-2-keys]."
   [["D-pad" "← ↑ → ↓" "J I L K"]
    ["A" "X" "M"]
    ["B" "Z" "N"]
    ["Start" "Enter" "O"]
-   ["Select" "Shift" "U"]])
+   ["Select" "Shift" "U"]
+   ["Rewind (hold)" "R" ""]
+   ["Fast-forward (hold)" "F" ""]])
 
 ;; ---------------------------------------------------------------------------
 ;; Keyboard
@@ -49,7 +58,14 @@
   (let [tag (some-> e .-target .-tagName)]
     (contains? #{"INPUT" "TEXTAREA" "SELECT"} tag)))
 
+(defn- on-rewind-key [^js e down?]
+  (when-let [way (rewind-keys (.-code e))]
+    ;; not Ctrl+R and the like. But always notice the key coming up.
+    (when-not (and down? (or (typing? e) (.-ctrlKey e) (.-metaKey e) (.-altKey e)))
+      (rewind/press! :key way down?))))
+
 (defn- on-key [^js e down?]
+  (on-rewind-key e down?)
   (when-let [[player button] (key-map (.-code e))]
     (when-not (typing? e)
       (.preventDefault e) ; stop the arrow keys from scrolling the page
@@ -74,10 +90,29 @@
          (take 2))
     []))
 
+;; Pads whose triggers have been seen partway down. The rest may have plain
+;; buttons there, which only ever read 0 and 1.
+(defonce ^:private analog-pads (atom #{}))
+
+(defn- poll-triggers!
+  "Tell nes.app.rewind about the triggers of these gamepads."
+  [pads]
+  (let [reading (for [^js pad pads
+                      :when (= "standard" (.-mapping pad))
+                      :let [values (gp/triggers (mapv #(.-value ^js %) (array-seq (.-buttons pad))))]]
+                  (do (when (some #(< 0.02 % 0.98) (vals values))
+                        (swap! analog-pads conj (.-id pad)))
+                      [(contains? @analog-pads (.-id pad)) values]))
+        deepest (fn [way] (reduce max 0 (for [[analog? v] reading :when analog?] (way v))))
+        down? (fn [way] (boolean (some (fn [[analog? v]] (and (not analog?) (>= (way v) 0.5))) reading)))]
+    (rewind/squeeze! {:back (shuttle/depth (deepest :back)) :forward (shuttle/depth (deepest :forward))})
+    (doseq [way [:back :forward]] (rewind/press! :pad way (down? way)))))
+
 (defn poll-gamepads!
   "Read the gamepads and press/release buttons that changed."
   []
   (let [pads (connected-pads)]
+    (poll-triggers! pads)
     (doseq [player [1 2]
             :let [^js pad (nth pads (dec player) nil)
                   now (if pad
@@ -106,6 +141,8 @@
     ;; Call through the vars so hot-reloaded changes apply.
     (.addEventListener js/window "keydown" #(on-key % true))
     (.addEventListener js/window "keyup" #(on-key % false))
+    ;; a key let go while another window has the keyboard is never heard of
+    (.addEventListener js/window "blur" #(rewind/let-go!))
     (.addEventListener js/window "gamepadconnected" #(update-gamepad-list!))
     (.addEventListener js/window "gamepaddisconnected" #(update-gamepad-list!))
     (reset! console/input-poller #(poll-gamepads!))))

@@ -199,6 +199,23 @@
 ;; ---------------------------------------------------------------------------
 ;; Looking at states
 
+(defn- console-value [state k]
+  (aget (:console state) (.indexOf console-keys k)))
+
+(defn frame "Which frame `state` was saved in." [state] (console-value state "frames"))
+(defn cycles "How many CPU cycles had gone by at `state`." [state] (console-value state "cycles"))
+
+(defn replay!
+  "Run console `m` (one kept for this: see `fork`) through the frame that led
+  from state `before` to `after`, the next one, to draw its picture again. The
+  buttons are the ones held in `after`: they change between frames."
+  [{:keys [^js s] :as m} before after]
+  (restore! m before)
+  (set! (.-held1 s) (console-value after "held1"))
+  (set! (.-held2 s) (console-value after "held2"))
+  (machine/frame! m)
+  m)
+
 (defn- same-array? [^js a ^js b]
   (or (identical? a b)
       (and (== (.-length a) (.-length b))
