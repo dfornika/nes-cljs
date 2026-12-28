@@ -27,6 +27,7 @@
             [nes.ui.sound :refer [sound-view]]
             [nes.ui.sprites :refer [sprites-view]]
             [nes.ui.memory :refer [memory-view]]
+            [nes.ui.performance :as performance]
             [nes.app.state :refer [db dev-tools]]
             [nes.ui.tiles :refer [tiles-view]]
             [nes.ui.touchpad :as touchpad]
@@ -113,7 +114,7 @@
   "While going through time: how fast, and how far back."
   []
   (when-let [{:keys [speed frames-back]} @rewind/status]
-    [:div {:class "time-notice"}
+    [:div {:class "screen-label time-notice"}
      (if (neg? speed) "◀◀ " "▶▶ ")
      (.toFixed (abs speed) (if (< (abs speed) 1) 2 1)) "×"
      (when frames-back
@@ -204,17 +205,17 @@
          [screen/canvas {:fill? true}]
          [overlay-view/layer]
          [immune-view/layer]
-         [time-notice]
+         [:div {:class "screen-corner left"}
+          [performance/readout]
+          [time-notice]]
          (when (contains? #{nil :empty} status)
            [:div {:style {:position "absolute" :inset 0
                           :display "flex" :align-items "center" :justify-content "center"
                           :color "#8c959f" :text-align "center" :padding "24px"}}
             "Open a .nes ROM file (or a .zip with one inside), drop one here, or pick one from Samples above."])
          (when (= status :paused)
-           [:div {:style {:position "absolute" :top "8px" :right "8px"
-                          :background "rgba(0,0,0,0.6)" :color "white"
-                          :padding "2px 8px" :border-radius "4px" :font-size "12px"}}
-            "EMULATOR PAUSED"])]))))
+           [:div {:class "screen-corner right"}
+            [:div {:class "screen-label"} "EMULATOR PAUSED"]])]))))
 
 (defn- kb [s]
   [:kbd {:style {:font-family "ui-monospace, Menlo, Consolas, monospace"

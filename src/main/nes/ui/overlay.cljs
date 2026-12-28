@@ -5,7 +5,8 @@
             [nes.inspect.overlay :as overlay]
             [nes.app.screen :as screen]
             [nes.inspect.snapshot :as snapshot]
-            [nes.app.state :refer [db]]))
+            [nes.app.state :refer [db]]
+            [nes.ui.performance :as performance]))
 
 (def ^:private colors
   {:red "#ff5c5c" :green "#3fd97f" :lime "#b8ff3d" :blue "#5cb8ff" :yellow "#ffe34d"
@@ -74,11 +75,12 @@
            [:g (map-indexed shape (overlay/shapes o s))])]))))
 
 (defn chooser
-  "A checkbox for each overlay the loaded game has."
+  "A checkbox for each overlay the loaded game has, and one for how the
+  emulator is doing."
   []
   (let [{:keys [rom overlays]} @db
         available (when rom (overlay/overlays-for rom))]
-    (when (seq available)
+    (when rom
       [:div {:class "control-row overlay-chooser"}
        [:span {:title "Shapes drawn over the picture, from the game's memory: see nes.inspect.overlay"} "Overlays"]
        (for [{:keys [name doc]} available]
@@ -88,4 +90,5 @@
                    :on-change #(swap! db update :overlays (fn [on] (if (contains? on name)
                                                                      (disj on name)
                                                                      (conj (or on #{}) name))))}]
-          " " name])])))
+          " " name])
+       [performance/switch]])))

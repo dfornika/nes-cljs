@@ -295,6 +295,20 @@ try {
     await page.evaluate(() => { navigator.getGamepads = () => []; });
   });
 
+  await step('performance readout', async () => {
+    const line = name => page.locator('.performance tr', {has: page.locator(`th:text-is("${name}")`)}).locator('td').textContent();
+    await page.click('.performance-switch input');
+    const fps = await until(async () => parseInt(await line('fps')));
+    check(fps > 0 && parseFloat(await line('frame')) > 0 && await line('core') === 'NES.cljs',
+          `the performance readout has numbers (${fps} fps, ${await line('frame')} a frame, load ${await line('load')})`);
+    await page.click('button:text-is("Pause")');
+    await until(async () => (await line('fps')) === '–');
+    await page.click('button:text-is("Run")');
+    await page.click('.performance-switch input');
+    await page.locator('.performance').waitFor({state: 'detached'});
+    check(true, 'it stops when the game does, and can be turned off');
+  });
+
   await step('lenses for zipped games, and other versions', async () => {
     // The zip here is stored, not compressed: the format's plainest kind.
     const zip = (name, data) => {

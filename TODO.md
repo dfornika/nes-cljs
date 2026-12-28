@@ -89,6 +89,8 @@ committed to; pick whatever looks fun.
   picture from lens values, as data; checkboxes under the screen; `(overlay! name fields draw)`
   at the REPL. "Sprites" boxes every sprite in any game; a game built here can bring its own
   (Catch the Stars shows the squares it compares to decide what's touching)
+- [x] **Performance readout** – fps, time per frame, load, display rate and which emulator, over the screen's
+  corner (`nes.ui.performance`, 2026-12-28)
 - [ ] **Overlay follow-ups** – overlays for the lenses we have (Mega Man 2 and Zelda keep
   positions in known places); the 8-sprites-per-line limit and sprite 0 hit as overlays; a
   trail of where something has been; click a shape to open its lens field or set a breakpoint
