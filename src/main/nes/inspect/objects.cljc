@@ -25,6 +25,9 @@
                                             ; don't change while it's played (optional)
      :clock  [0x0009]                       ; bytes that count frames, for things that
                                             ; happen every so often (optional)
+     :stops  [[0x0747 (set (range 1 256)) 0]] ; bytes that make everything stand still (while
+                                            ; the player grows, say), the values they have
+                                            ; then, and one to let it go on (optional)
      :box    [0 0 16 24]                    ; what it covers on the screen: how far right
                                             ; and down of its place, how wide, how tall
      :boxes  [[0x0016 {6 [0 8 16 16] ...}]] ; tables that say which have other boxes (the
@@ -123,6 +126,14 @@
   "Is a level being played, as opposed to loaded?"
   [{:keys [playing]} s]
   (every? (fn [[addr values]] (contains? values (snapshot/cpu-byte s addr))) playing))
+
+(defn to-go-on
+  "If everything's standing still, as :stops says, what to put in the game's
+  memory so that it isn't: [[address value] ...]. Otherwise nil."
+  [{:keys [stops]} s]
+  (seq (for [[addr stopped going] stops
+             :when (contains? stopped (snapshot/cpu-byte s addr))]
+         [addr going])))
 
 (defn which-level
   "Which level it is, as a value to compare with another."

@@ -234,6 +234,8 @@
    ;; Where the level's layout is, and its first one's if it's through a pipe
    :level [0x7EB9 0x7EBA 0x0061 0x0062]
    :clock [0x0015]
+   ;; While Mario is dying, in a pipe, losing his suit or his star, growing or shrinking
+   :stops (vec (for [addr [0x00F1 0x0571 0x0554 0x0555 0x0551]] [addr (set (range 1 256)) 0]))
    :box [0 0 16 16]
    :boxes [[0x0671 boxes]]
    :bytes [0x0661 0x0671 0x0659                           ; state, type, which of the level's it is
