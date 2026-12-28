@@ -8,7 +8,8 @@
   - https://datacrystal.tcrf.net/wiki/Super_Mario_Bros./TBL (the font)
   - https://gist.github.com/1wErt3r/4048722 (the disassembly)
 
-  Not yet checked against the game running in this emulator.
+  The enemies' places have been checked against the game running in this
+  emulator; the rest not yet.
 
   Where the two disagree, this follows the disassembly:
   - The level number on screen (the 2 in 1-2) is $075C. $0760, which the
@@ -116,10 +117,31 @@
    [:bowser-hit-points [:u8 0x0483]]
    [:power-up [:enum 0x0039 {0 "mushroom" 1 "fire flower" 2 "star" 3 "1-up mushroom"}]]])
 
+(def objects
+  "Where to find the six slots, for nes.inspect.objects. The tables are from
+  the disassembly, where most are called Enemy_something. Several mean
+  different things to different enemies: $0058 is a Goomba's speed, but how
+  far round a firebar has got."
+  {:slots 6
+   :in-use 0x000F
+   :type [0x0016 enemy-names]
+   :x {:low 0x0087 :high 0x006E}
+   :y {:low 0x00CF}
+   :camera {:x {:low 0x071C :high 0x071A}}
+   :playing [0x0772 3]
+   :size [16 24]
+   :bytes [0x000F 0x0016 0x001E                      ; in use, type, state
+           0x006E 0x0087 0x0401 0x0058 0x0046        ; across: page, place, fraction, speed, direction
+           0x00B6 0x00CF 0x0417 0x00A0 0x0434        ; down: page, place, fraction, speed, gravity
+           0x0034 0x0388                             ; a firebar's direction and speed
+           0x003C 0x03A2                             ; Hammer Bros' jumping and throwing; lifts
+           0x03C5 0x0491 0x049A                      ; drawing and bumping into things
+           0x078A 0x0796 0x0125]})                   ; timers, and a shell's score so far
+
 (lens/game! sha1 "Super Mario Bros. (World)")
 (lens/register! {:rom sha1 :name "Mario" :fields mario
                  :doc "Mario (or Luigi): his size and power, where he is, how fast he's going. Set the star timer and nothing can touch him for a while."})
 (lens/register! {:rom sha1 :name "Game" :fields game
                  :doc "World, level, score, coins and time. The world and level bytes count from 0, and a new one takes effect at the next level."})
-(lens/register! {:rom sha1 :name "Enemies" :fields enemies
+(lens/register! {:rom sha1 :name "Enemies" :fields enemies :objects objects
                  :doc "The six slots for enemies, lifts and power-ups. That's all the game can have moving at once."})

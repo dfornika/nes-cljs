@@ -122,8 +122,14 @@ committed to; pick whatever looks fun.
   `nes.app.shuttle`, 2026-12-26)
 - [ ] **Rewind follow-ups** – sound, played backwards; a timeline to drag; a gamepad with a different layout;
   the toolkit's hot-swap should call `rewind/clear!` (or `jumped!`), as the variables may have moved
-- [ ] **Things that don't rewind** – as in *Braid*: a lens says which bytes are immune (a key, an enemy),
-  and those keep their present values when the rest goes back
+- [x] **Things that don't rewind** – as in *Braid*: while paused, tap an enemy, and it stays as it is now
+  when the rest goes back (`nes.app.immune`). A lens says where a game keeps its objects, as data (`:objects`,
+  see `nes.inspect.objects`): Super Mario Bros. so far (2026-12-27)
+- [ ] **Things that don't rewind: follow-ups** – objects in other games' lenses (SMB3 and Zelda have slots
+  too); let them carry on in the present while the rest goes back, as Braid's do, instead of standing
+  still; the player as one; coins and blocks, which are background
+- [ ] **Lenses from a file** – open an EDN lens, only data, as names files are; it could also say what's
+  immune from the start, so a "twist" on a game can be shared
 - [ ] **Edit the past** (with the toolkit's hot-swap) – change a game's code, replay the last few
   seconds of buttons with it, and see the old path beside the new
 - [ ] **Splice one game into another** – Mega Man moving like Mario, SMB2's cast in SMB3, bouncing

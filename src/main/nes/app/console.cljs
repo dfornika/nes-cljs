@@ -16,6 +16,7 @@
             [nes.app.bus-monitor :as bus]
             [nes.app.checking :as checking]
             [nes.app.current :as current]
+            [nes.app.immune :as immune]
             [nes.app.pace :as pace]
             [nes.app.rewind :as rewind]
             [nes.app.screen :as screen]
@@ -230,6 +231,11 @@
 ;; can go forward again too, up to the last frame that was played. In a
 ;; running game, forward means fast-forward.
 
+(defn- drawn-over?
+  "Is anything drawn over the picture that has to keep up with every frame?"
+  []
+  (or (seq (:overlays @db)) (seq @immune/chosen)))
+
 ;; While moving: {:last-ts, :part} (:part of a frame still to move)
 (defonce ^:private travel (atom nil))
 
@@ -252,13 +258,14 @@
     (when-not last-ts
       (checking/stop! "the game was rewound")
       (audio/clear!))
-    (when (and (not (zero? n)) (rewind/move! e n screen/draw!))
+    (when (and (not (zero? n)) (rewind/move! e n screen/draw! (immune/keeping)))
+      (immune/moved! e)
       (reset! recent-steps [])
       ;; whatever stopped it hasn't happened yet
       (when (or (:break @db) (= :crashed (:status @db)))
         (swap! db (fn [d] (cond-> (assoc d :break nil)
                             (= :crashed (:status d)) (assoc :status :paused :error nil)))))
-      (when (seq (:overlays @db)) (swap! current/frame-tick inc))
+      (when (drawn-over?) (swap! current/frame-tick inc))
       (when (>= (- ts @last-inspect) inspect-interval-ms)
         (reset! last-inspect ts)
         (refresh-inspectors!)))
@@ -304,7 +311,9 @@
   for rewinding. Returns nil, or a breakpoint hit (as nes.emulator/frame!)."
   [e]
   (or (emu/frame! e)
-      (do (rewind/remember! e) nil)))
+      (do (rewind/remember! e)
+          (immune/notice! e)
+          nil)))
 
 ;; ---------------------------------------------------------------------------
 ;; The loop
@@ -344,7 +353,7 @@
                          (recur (dec n)))))]
       (if (= hit :differs) (stop-at-difference!) (stop-at-breakpoint! hit))
       (do
-        (when (and (pos? frames) (seq (:overlays @db)))
+        (when (and (pos? frames) (drawn-over?))
           (swap! current/frame-tick inc))
         (when (>= (- ts @last-inspect) inspect-interval-ms)
           (reset! last-inspect ts)
@@ -579,6 +588,7 @@
         (emu/use-cpu! e @cpu-choice)
         (current/set-emulator! e)
         (rewind/clear!)
+        (immune/clear!)
         (reset! recent-steps [])
         (swap! db assoc
                :rom {:name rom-name :size (.-length bytes) :header header

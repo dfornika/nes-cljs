@@ -41,7 +41,7 @@
   "Move, and return the hash of what was shown (nil if nowhere to go)."
   [{:keys [e]} n]
   (let [shown (atom nil)]
-    (when (rewind/move! e n #(reset! shown (hash-of %)))
+    (when (rewind/move! e n #(reset! shown (hash-of %)) nil)
       @shown)))
 
 (defn- as-it-was?
@@ -127,9 +127,43 @@
       (is (= 48 (rewind/frames-back)) "the oldest has no picture, nor anything to make it from")
       (is (as-it-was? p)))))
 
+(deftest some-things-stay
+  ;; $07F0 is RAM this game never touches
+  (let [{:keys [e] :as p} (playing (sample/rom "star-run"))
+        spare 0x07F0
+        go-keeping! (fn [n] (let [shown (atom nil)]
+                              (when (rewind/move! e n #(reset! shown (hash-of %)) [[spare (emu/cpu-peek e spare)]])
+                                @shown)))]
+    (play! p 40)
+    (play! p 5 :start)
+    (play! p 30 :right)
+    (emu/cpu-poke! e spare 99)
+    (rewind/jumped!)
+    (play! p 30 :right)
+    (testing "what's kept stays, and the rest goes back"
+      (is (= (go-keeping! -40) (first (@(:log p) (frame-of e)))) "(this byte makes no difference to the picture)")
+      (is (= 99 (emu/cpu-peek e spare)))
+      (emu/cpu-poke! e spare 0)
+      (is (as-it-was? p)))
+    (testing "the history isn't changed by looking"
+      (emu/cpu-poke! e spare 99)
+      (go! p -1)
+      (is (= 0 (emu/cpu-peek e spare))))
+    (testing "but it is by playing on"
+      (go! p 1000)
+      (is (= 99 (emu/cpu-peek e spare)))
+      (go-keeping! -40)
+      (let [at (frame-of e)]
+        (play! p 10)
+        (go! p (- at (frame-of e)))
+        (is (= at (frame-of e)))
+        (is (= 99 (emu/cpu-peek e spare)))
+        (go! p -1)
+        (is (= 0 (emu/cpu-peek e spare)))))))
+
 (deftest not-on-jsnes
   (let [e (jsnes/create {:on-frame (fn [_])})]
     (emu/load-rom! e (sample/rom "hello"))
     (dotimes [_ 3] (emu/frame! e) (rewind/remember! e))
     (is (not (rewind/available? e)))
-    (is (nil? (rewind/move! e -1 (fn [_]))))))
+    (is (nil? (rewind/move! e -1 (fn [_]) nil)))))

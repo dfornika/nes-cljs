@@ -154,12 +154,14 @@
     "Another emulator, running the same game from this moment, that shares
     nothing with this one: whatever happens in it doesn't happen here. It
     has no picture callback and makes no sound.")
-  (replay! [emu before state]
-    "The picture of `state`, which was saved without one: worked out by
-    running the frame that led to it from `before`, the state one frame
-    earlier. (If `state` has a picture, `before` may be nil.) For a fork
-    kept for this: it's left at `state`, or thereabouts. Returns the pixels,
-    in an array it will use again."))
+  (replay! [emu states changes]
+    "The picture of the last of `states`, which was saved without one: worked
+    out by running the frames that led to it. `states` are from one frame
+    after another, and the first is where to start. (If there's only one, it
+    has to have a picture.) `changes`, [[address value] ...], are put in RAM
+    before each frame, to see how things would look with those. For a fork
+    kept for this: it's left at the last state, or thereabouts. Returns the
+    pixels, in an array it will use again."))
 
 (defprotocol CpuChoice
   "Which 6502 runs the game. (The rest of the console stays the same.)"
