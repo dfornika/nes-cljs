@@ -32,13 +32,13 @@
 ;; showing, and it changes with every frame, so it's not a Reagent atom
 (defonce ^:private world (atom {}))
 
-;; Are all the objects outlined, to choose from? (It can stay on while playing)
+;; Are the objects outlined, to tap? (It can stay on while playing)
 (defonce choosing? (r/atom false))
 
 (defn clear!
-  "Nothing is immune."
+  "Nothing is immune, and nothing can be tapped."
   []
-  (reset! everything? false)
+  (run! #(reset! % false) [everything? choosing?])
   (run! #(reset! % {}) [chosen exceptions world]))
 
 (defn- spec [] (objects/objects-for (:rom @db)))
@@ -49,15 +49,13 @@
   [e]
   (and (some? e) (satisfies? emu/SaveState e) (some? (spec))))
 
-(defn shown?
-  "Is anything outlined on the screen?"
-  []
-  (or @choosing? (seq @chosen)))
-
 (defn on-screen
-  "The objects on the screen now (see nes.inspect.objects/on-screen)."
+  "The objects on the screen now (see nes.inspect.objects/on-screen). None
+  while a level loads: they may be in their slots, but they aren't drawn."
   [e]
-  (when (possible? e) (objects/on-screen (spec) (snapshot/live e))))
+  (when (possible? e)
+    (let [s (snapshot/live e)]
+      (when (objects/playing? (spec) s) (objects/on-screen (spec) s)))))
 
 (defn all-but
   "All about every slot of `spec` that isn't in `exceptions`, for `world`. If
@@ -72,15 +70,28 @@
 (defn- look-round! [e]
   (swap! world #(all-but (spec) (snapshot/live e) @exceptions %)))
 
-(defn toggle-everything!
-  "Make everything immune, or nothing. Either way, what was chosen before is
+(def modes
+  "What rewinds, as the page offers it: [id, words, everything is immune?,
+  things can be tapped?]."
+  [[:everything "everything" false false]
+   [:but-tapped "all but what I tap" false true]
+   [:me "only me" true false]
+   [:me-and-tapped "only me and what I tap" true true]])
+
+(defn mode
+  "Which of `modes` it is now."
+  []
+  (some (fn [[id _ all? tap?]] (when (= [all? tap?] [@everything? @choosing?]) id)) modes))
+
+(defn use-mode!
+  "Change to the one of `modes` called `id`. What was tapped before is
   forgotten."
-  [e]
-  (let [on? (not @everything?)]
+  [e id]
+  (let [[_ _ all? tap?] (some #(when (= id (first %)) %) modes)]
     (clear!)
-    (when on?
-      (reset! everything? true)
-      (look-round! e))))
+    (reset! everything? all?)
+    (reset! choosing? tap?)
+    (when all? (look-round! e))))
 
 (defn picked
   "The atom with the ones picked out by tapping: those that are immune, or if
