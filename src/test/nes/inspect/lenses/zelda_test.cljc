@@ -1,7 +1,9 @@
 (ns nes.inspect.lenses.zelda-test
   (:require [clojure.test :refer [deftest is]]
             [nes.inspect.bundled :as bundled]
+            [nes.bytes :as bytes]
             [nes.inspect.lens :as lens]
+            [nes.inspect.snapshot :as snapshot]
             [nes.inspect.text-table :as text-table]))
 
 (defn- snapshot-with-ram [addr-values]
@@ -36,3 +38,11 @@
   ;; "HI" then a new line, "YO", the end: H, I+$80, Y, O+$C0
   (is (= "HI|YO⏹" (text-table/decode cave-letters [0x11 (+ 0x80 0x12) 0x22 (+ 0xC0 0x18)])))
   (is (= [0x11 (+ 0x80 0x12) 0x22 (+ 0xC0 0x18)] (text-table/encode cave-letters "HI|YO⏹"))))
+
+(deftest shops
+  ;; the potion shop's three things, with flags in their top 2 bits, and nothing in the middle
+  (let [rom (reduce (fn [r [a v]] (assoc r a v)) (vec (repeat 0x18700 0))
+                    {0x1862E 0x1F, 0x1862F 0xFF, 0x18630 0x60, 0x1866A 40, 0x1866C 68})
+        s (snapshot/with-rom-file west-of-start (bytes/from rom))]
+    (is (= [{:item "blue potion" :price 40} {:item "red potion" :price 68}]
+           (:potion-shop (lens/interpret (bundled/fields "zelda" "Shops") s))))))

@@ -194,10 +194,37 @@
     [:boomerang [:rom [:u8 0x0748F]]]]}
 
   {:name "Shops"
-   :doc "What the shops charge for each of their three things, from the cartridge. Edit a price and go shopping."
+   :doc "What the shops sell and the prices, from the cartridge. Edit a price and go shopping."
    :only ["be2f5dc8c5ba8ec1a344a71f9fb204750af24fe7"]
    :fields
-   [[:potion-shop-prices [:rom [:array 0x1866A 3 :u8]]]
+   [;; an item's code is the low 6 bits of its byte (the top 2 are flags), and $3F is
+    ;; nothing. The prices are here again below, to edit
+    [:potion-shop [:rom [:table {:slots 3
+                                 :in-use [:part 0x1862E 0 6]
+                                 :empty #{0x3F}
+                                 :columns [[:item [:enum [:part 0x1862E 0 6] :items]]
+                                           [:price [:u8 0x1866A]]]}]]]
+    [:shop-A [:rom [:table {:slots 3
+                            :in-use [:part 0x18637 0 6]
+                            :empty #{0x3F}
+                            :columns [[:item [:enum [:part 0x18637 0 6] :items]]
+                                      [:price [:u8 0x18673]]]}]]]
+    [:shop-B [:rom [:table {:slots 3
+                            :in-use [:part 0x1863A 0 6]
+                            :empty #{0x3F}
+                            :columns [[:item [:enum [:part 0x1863A 0 6] :items]]
+                                      [:price [:u8 0x18676]]]}]]]
+    [:shop-C [:rom [:table {:slots 3
+                            :in-use [:part 0x1863D 0 6]
+                            :empty #{0x3F}
+                            :columns [[:item [:enum [:part 0x1863D 0 6] :items]]
+                                      [:price [:u8 0x18679]]]}]]]
+    [:shop-D [:rom [:table {:slots 3
+                            :in-use [:part 0x18640 0 6]
+                            :empty #{0x3F}
+                            :columns [[:item [:enum [:part 0x18640 0 6] :items]]
+                                      [:price [:u8 0x1867C]]]}]]]
+    [:potion-shop-prices [:rom [:array 0x1866A 3 :u8]]]
     [:shop-A-prices [:rom [:array 0x18673 3 :u8]]]
     [:shop-B-prices [:rom [:array 0x18676 3 :u8]]]
     [:shop-C-prices [:rom [:array 0x18679 3 :u8]]]
