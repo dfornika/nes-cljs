@@ -1,11 +1,14 @@
 (ns nes.app.loading
   "Getting a game's bytes into the console: from a file the user picks or
   drops, from a URL (the sample ROMs), from inside a .zip or .gz, and a
-  game's names file beside it. Each way ends in nes.app.console/load-bytes!."
+  game's names file beside it. Each way ends in nes.app.console/load-bytes!.
+  Lens files come in the same ways (and go to nes.app.lens-files)."
   (:require [nes.app.console :as console]
             [nes.app.state :refer [db]]
+            [nes.app.lens-files :as lens-files]
             [nes.app.zip :as zip]
             [nes.inspect.debug-info :as debug-info]
+            [nes.inspect.lens-file :as lens-file]
             [nes.rom :as rom]))
 
 (defn- strip-gz [name] (.replace name (js/RegExp. "\\.gz$" "i") ""))
@@ -58,7 +61,7 @@
 
     :else (console/load-bytes! file-name bytes)))
 
-(defn- names-file? [^js file]
+(defn- edn-file? [^js file]
   (some? (re-find #"(?i)\.edn$" (.-name file))))
 
 (defn- use-names!
@@ -72,30 +75,49 @@
           ;; (so the inspectors are drawn again, with the names)
           (swap! db #(-> % (assoc-in [:rom :names] file-name) (assoc :error nil)))))))
 
+(defn- use-edn!
+  "Use an .edn file that the user opened: the names of a game's variables, or
+  a lens file."
+  [file-name text]
+  (let [x (try (debug-info/read-names text) (catch :default _ nil))
+        names? (if (map? x)
+                 (and (not (lens-file/lens-file? x)) (or (contains? x :labels) (contains? x :memory)))
+                 (re-find #"(?i)\.debug\.edn$" file-name))]
+    (cond
+      (not names?)
+      (let [ok? (lens-files/open! file-name text)
+            already-there? (= :lens (:inspector-tab @db))]
+        (swap! db assoc :inspector-tab :lens)
+        ;; (the tabs may be put away, or further down the page)
+        (when-not (or ok? already-there?)
+          (fail! (str file-name " isn't being used: the Lens tab says what's wrong with it."))))
+
+      (nil? (:rom @db))
+      (fail! (str file-name " has a game's names in it. Open it together with the game's .nes file."))
+
+      :else (use-names! file-name text))))
+
 (defn load-files!
-  "Load a game from browser Files (from a file picker or drag-and-drop): a
-  .nes file, or a .zip or .gz with one inside, and its names file (.edn: see
-  nes.inspect.debug-info) if that's there too. A names file by itself is for the
-  game that's already in the console."
+  "Open browser Files (from a file picker or drag-and-drop): a game, which is a
+  .nes file, or a .zip or .gz with one inside, and any .edn files. Those can
+  be its names file (see nes.inspect.debug-info), and lens files (see
+  nes.inspect.lens-file). A names file by itself is for the game that's already
+  in the console; a lens file says which game it's for."
   [files]
-  (let [^js names (first (filter names-file? files))
-        ^js game (first (remove names-file? files))]
-    (when (or names game)
+  (let [edn (filter edn-file? files)
+        ^js game (first (remove edn-file? files))]
+    (when (or game (seq edn))
+      (swap! db assoc :error nil)
       (-> (if game
             (-> (.arrayBuffer game)
-                (.then (fn [buffer]
-                         (swap! db assoc :error nil)
-                         (load-any! (.-name game) (js/Uint8Array. buffer)))))
+                (.then #(load-any! (.-name game) (js/Uint8Array. %))))
             (js/Promise.resolve nil))
-          (.then #(when names (.text names)))
-          (.then (fn [text]
-                   (cond
-                     (nil? text) nil
-                     (nil? (:rom @db)) (when-not (:error @db)
-                                         (fail! (str (.-name names) " has a game's names in it. Open it together with the game's .nes file.")))
-                     ;; if the game didn't load, the console still has the one before
-                     (and game (:error @db)) nil
-                     :else (use-names! (.-name names) text))))
+          (.then #(js/Promise.all (into-array (map (fn [^js f] (.text f)) edn))))
+          (.then (fn [texts]
+                   ;; if the game didn't load, the console still has the one before
+                   (when-not (and game (:error @db))
+                     (doseq [[^js f text] (map vector edn texts)]
+                       (use-edn! (.-name f) text)))))
           (.catch #(fail! (str "Couldn't read the file: " (ex-message %))))))))
 
 (defn- fetch!

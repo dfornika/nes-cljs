@@ -26,14 +26,25 @@
 
   A lens or text table with :only [\"facee9c5...\"] is for just some of the
   file's ROMs."
-  (:require #?(:clj [clojure.edn :as edn] :cljs [cljs.reader :as edn])
+  (:require #?@(:clj [[clojure.edn :as edn]]
+                :cljs [[cljs.tools.reader.edn :as edn]
+                       [cljs.tools.reader.reader-types :as reader-types]])
+            [clojure.string :as str]
             [nes.inspect.lens :as lens]
             [nes.inspect.text-table :as text-table]))
 
 (defn read-text
-  "A lens file's text, read. Throws if it isn't EDN."
+  "A lens file's text, read. Throws if it isn't EDN. (In the browser, the
+  message says which line went wrong.)"
   [text]
-  (edn/read-string text))
+  #?(:clj (edn/read-string text)
+     :cljs (edn/read {:eof nil} (reader-types/indexing-push-back-reader text))))
+
+(defn lens-file?
+  "Does `x`, some EDN that's been read, look like it's meant to be a lens
+  file? (Whether it's a good one is for nes.inspect.lens-schema to say.)"
+  [x]
+  (and (map? x) (or (contains? x :lenses) (contains? x :roms))))
 
 ;; ---------------------------------------------------------------------------
 ;; Filling in
@@ -107,9 +118,43 @@
 
 (defn install!
   "Use what's in lens file `file` (see `read-text`): its games join the known
-  ones, and its lenses and text tables are registered for them."
-  [{:keys [roms] :as file}]
-  (let [{:keys [lenses text-tables]} (entries file)]   ; (first, as it throws if something's missing)
-    (doseq [[sha1 title] roms] (lens/game! sha1 title))
-    (run! text-table/register! text-tables)
-    (run! lens/register! lenses)))
+  ones, and its lenses and text tables are registered for them. `file-name`
+  is for a file that the user opened: `remove!` takes it away again."
+  ([file] (install! file nil))
+  ([{:keys [roms] :as file} file-name]
+   (let [{:keys [lenses text-tables]} (entries file)   ; (first, as it throws if something's missing)
+         from-file #(cond-> % file-name (assoc :file file-name))]
+     (doseq [[sha1 title] roms] (lens/game! sha1 title file-name))
+     (run! (comp text-table/register! from-file) text-tables)
+     (run! (comp lens/register! from-file) lenses))))
+
+(defn remove!
+  "Stop using what's in the user's file called `file-name`."
+  [file-name]
+  (lens/forget-file! file-name)
+  (text-table/forget-file! file-name))
+
+;; ---------------------------------------------------------------------------
+;; Starting one
+
+(defn starter
+  "The text of a lens file for somebody to start from: one lens for the ROM
+  with this `sha1`, a game called `title`."
+  [sha1 title]
+  (str/join "\n"
+            [";; A lens file for NES.cljs. Everything after a ; is a comment."
+             ";; How to write one: https://dfornika.github.io/nes-cljs/lenses.html"
+             ""
+             ";; Which game it's for: the ROM's SHA-1, and what to call it"
+             (str "{:roms {" (pr-str sha1) " " (pr-str title) "}")
+             ""
+             " :lenses"
+             " [{:name \"My lens\""
+             "   :doc \"What it shows.\""
+             "   :fields"
+             "   [;; Each line is a name, and where to find it: change these to"
+             "    ;; places you've found, open the file again, and see."
+             "    [:a-number [:u8 0x0010]]"
+             "    [:yes-or-no [:bool 0x0011]]"
+             "    [:one-of-a-few [:enum 0x0012 {0 \"title\" 1 \"playing\" 2 \"game over\"}]]]}]}"
+             ""]))

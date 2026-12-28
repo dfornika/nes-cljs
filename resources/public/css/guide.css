@@ -1,0 +1,67 @@
+/* Pages to read, like lenses.html (the app has style.css) */
+
+body {
+    margin: 0;
+    color: #24292f;
+    background: #f6f8fa;
+    font: 16px/1.6 Arial, Helvetica, sans-serif;
+}
+main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 24px 32px 64px;
+    background: white;
+    border: solid #d0d7de;
+    border-width: 0 1px;
+}
+h1 { font-size: 32px; line-height: 1.2; margin: 16px 0 8px; }
+h2 { font-size: 23px; line-height: 1.3; margin: 48px 0 8px; padding-top: 16px; border-top: 1px solid #d0d7de; }
+h3 { font-size: 17px; margin: 28px 0 4px; }
+a { color: #0969da; }
+.lead { font-size: 18px; color: #57606a; margin-top: 0; }
+nav ol { columns: 2; padding-left: 22px; margin: 16px 0; }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; }
+code { font-size: 0.88em; background: #eff1f3; border-radius: 4px; padding: 1px 4px; overflow-wrap: break-word; }
+pre {
+    font-size: 13px;
+    line-height: 1.5;
+    background: #f6f8fa;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    padding: 12px 14px;
+    overflow-x: auto;
+    margin: 0;
+}
+.example { margin: 14px 0; }
+.example-buttons { display: flex; gap: 8px; margin-top: 6px; }
+button {
+    padding: 3px 10px;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    background: white;
+    font: inherit;
+    font-size: 14px;
+    color: inherit;
+    cursor: pointer;
+}
+button:hover { background: #eaeef2; }
+figure { margin: 18px 0; }
+figure img { max-width: 100%; height: auto; border: 1px solid #d0d7de; border-radius: 6px; box-sizing: border-box; }
+figcaption { font-size: 14px; color: #57606a; }
+.wide-table { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; margin: 10px 0; }
+th { text-align: left; font-size: 13px; font-weight: normal; color: #57606a; }
+th, td { padding: 6px 12px 6px 0; vertical-align: top; border-top: 1px solid #eaeef2; }
+td:first-child { width: 46%; }
+.note { background: #ddf4ff; border-left: 4px solid #54aeff; border-radius: 4px; padding: 10px 14px; margin: 16px 0; }
+
+@media (max-width: 600px) {
+    main { padding: 12px 16px 48px; border: none; }
+    h1 { font-size: 27px; }
+    nav ol { columns: 1; }
+    /* what it means goes under the example */
+    .fields tr, .fields td { display: block; width: auto; }
+    .fields td { padding: 0; border: none; }
+    .fields tr { border-top: 1px solid #eaeef2; padding: 8px 0; }
+    .fields th { display: none; }
+}

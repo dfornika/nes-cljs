@@ -54,6 +54,50 @@
     (finally
       (doseq [[rom n] [[one "Enemies"] [two "Enemies"] [two "Rev 1 only"]]] (lens/unregister! rom n)))))
 
+(deftest a-file-the-user-opened
+  (let [mine {:roms {one "My game"}
+              :tables {:letters [:runs {0 "XYZ"}]}
+              :text-tables [{:name "Letters" :table :letters}]
+              :lenses [{:name "Extra" :fields [[:b [:u8 2]]]}
+                       {:name "Enemies" :fields [[:a [:u8 1]]]}]}
+        names #(map (juxt :name :file) (remove (comp #{:any} :matched-by) (lens/lenses-for {:sha1 one})))
+        letters #(:table (first (text-table/tables-for {:sha1 one})))]
+    (try
+      (lens-file/install! file)
+      (lens-file/install! mine "mine.edn")
+      (testing "comes first, and in place of what has the same name"
+        (is (= [["Extra" "mine.edn"] ["Enemies" "mine.edn"]] (names)))
+        (is (= [[:a [:u8 1]]] (:fields (second (lens/lenses-for {:sha1 one})))))
+        (is (= {0 "X" 1 "Y" 2 "Z"} (letters)))
+        (is (some #{{:sha1 one :title "A game"}} (lens/known-games)) "it doesn't rename a game we know"))
+      (testing "even if the other is registered again (after a hot reload)"
+        (lens-file/install! file)
+        (is (= [["Extra" "mine.edn"] ["Enemies" "mine.edn"]] (names))))
+      (testing "the last opened wins, if two are the same"
+        (lens-file/install! (update mine :lenses subvec 1) "another.edn")
+        (is (= [["Extra" "mine.edn"] ["Enemies" "another.edn"]] (names)))
+        (lens-file/remove! "another.edn")
+        (is (= [["Extra" "mine.edn"] ["Enemies" "mine.edn"]] (names))))
+      (testing "until it's closed"
+        (lens-file/remove! "mine.edn")
+        (is (= [["Enemies" nil]] (names)))
+        (is (= "A" (get (letters) 0x0A))))
+      (testing "and a game that only it knew is forgotten"
+        (let [other (apply str (repeat 40 "3"))
+              known? (fn [] (some #(= other (:sha1 %)) (lens/known-games)))]
+          (lens-file/install! (assoc mine :roms {other "Another"}) "mine.edn")
+          (is (known?))
+          (lens-file/remove! "mine.edn")
+          (is (not (known?)))))
+      (finally
+        (doseq [[rom n] [[one "Enemies"] [two "Enemies"] [two "Rev 1 only"]]] (lens/unregister! rom n))))))
+
+(deftest starting-one
+  (let [file (lens-file/read-text (lens-file/starter one "A \"quoted\" game"))]
+    (is (lens-file/lens-file? file))
+    (is (nil? (lens-schema/problems file)))
+    (is (= {one "A \"quoted\" game"} (:roms file)))))
+
 (deftest what-is-wrong
   (let [problem (fn [path x] (str/join "\n" (lens-schema/problems (assoc-in file path x))))
         field #(problem [:lenses 0 :fields 0 1] %)]
@@ -73,7 +117,10 @@
     (is (seq (field [:struct 0x0016 [:a [:text 1 2 {}]]])))
     (is (seq (field "[:u8 1]")))
     (is (str/includes? (problem [:lenses 0 :fields 1 0] :first-one) "two with the same name"))
-    (is (seq (problem [:lenses 0 :feilds] [])) "a misspelled key")
+    (is (= "Enemies, :feilds: isn't one of the names that can go here (is it misspelled?)" (problem [:lenses 0 :feilds] [])))
+    (is (= [":roms: is missing"] (lens-schema/problems (dissoc file :roms))))
+    (is (= ["The file: should be pairs in { }"] (lens-schema/problems "hello")))
+    (is (= ":lenses: should be a list in [ ]" (problem [:lenses] {})))
     (is (seq (problem [:roms] {"not a hash" "A game"})))
     (doseq [nonsense [nil 1 "" [] {} {:lenses nil}]]
       (is (seq (lens-schema/problems nonsense))))))

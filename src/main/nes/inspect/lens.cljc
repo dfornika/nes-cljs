@@ -380,8 +380,12 @@
 ;; databases like No-Intro list, so it doesn't matter what the file is
 ;; called. A file name is handy while exploring, before you've looked up
 ;; the hash.
+;;
+;; One from a file that the user opened also has :file, the file's name. It's
+;; used instead of any other lens of the same name, for as long as the file's
+;; open: the other is still here, for when it's closed (`forget-file!`).
 
-;; {[rom name] entry}
+;; {[rom name file] entry}
 (defonce registry (atom {}))
 
 ;; Registration order, so lenses are listed in the order they were added
@@ -389,13 +393,13 @@
 
 (defn register!
   "Add a lens (a map, see above), replacing any lens with the same :rom
-  and :name. Returns its [rom name] key.
+  and :name (and :file, if it's from one). Returns its key.
 
   The older two-argument form, (register! rom-name fields), registers
   `fields` under the name \"Main\"."
-  ([{:keys [rom name fields] :as entry}]
+  ([{:keys [rom name fields file] :as entry}]
    (assert (and rom name fields) "A lens needs :rom, :name and :fields")
-   (let [k [rom name]]
+   (let [k [rom name file]]
      (swap! registry update k
             (fn [old] (assoc entry :order (or (:order old) (swap! counter inc)))))
      k))
@@ -405,22 +409,38 @@
 (defn unregister!
   "Remove the lens registered as [rom name]."
   [rom name]
-  (swap! registry dissoc [rom name])
+  (swap! registry dissoc [rom name nil])
   nil)
 
-;; {sha1 title}
+;; {sha1 {file title}}, the file being nil for the ones we came with
 (defonce ^:private games (atom {}))
+
+(defn- title-of [sha1]
+  (let [titles (get @games sha1)]
+    (or (get titles nil) (first (vals titles)))))
 
 (defn game!
   "Say that the ROM with this `sha1` is the game called `title`, for
-  listing the games we have lenses for."
-  [sha1 title]
-  (swap! games assoc sha1 title))
+  listing the games we have lenses for. `file` is the user's file that says
+  so, if it's one of those."
+  ([sha1 title] (game! sha1 title nil))
+  ([sha1 title file]
+   (swap! games assoc-in [sha1 file] title)))
+
+(defn forget-file!
+  "Remove everything that's from the user's file called `file`."
+  [file]
+  (swap! registry (fn [r] (into {} (remove #(= file (:file (val %)))) r)))
+  (swap! games (fn [g] (into {} (for [[sha1 titles] g
+                                      :let [others (dissoc titles file)]
+                                      :when (seq others)]
+                                  [sha1 others]))))
+  nil)
 
 (defn known-games
   "The games we have lenses for: [{:sha1 ... :title ...}], by title."
   []
-  (vec (sort-by :title (for [[sha1 title] @games] {:sha1 sha1 :title title}))))
+  (vec (sort-by :title (for [sha1 (keys @games)] {:sha1 sha1 :title (title-of sha1)}))))
 
 (defn matches?
   "Does lens `entry` apply to the ROM described by `rom`
@@ -436,13 +456,17 @@
       (and (:treat-as rom) (= k (:treat-as rom))) :borrowed)))
 
 (defn lenses-for
-  "The lenses that apply to `rom` ({:sha1 ... :name ...}), the game's own
-  first, then ones for every game. Each has :matched-by added."
+  "The lenses that apply to `rom` ({:sha1 ... :name ...}): those from files
+  the user has opened, then the game's own, then ones for every game. Where
+  some share a name, only one is there: the one from the file opened last,
+  or if none's from a file, the first. Each has :matched-by added."
   [rom]
-  (->> (vals @registry)
-       (keep #(when-let [how (matches? % rom)] (assoc % :matched-by how)))
-       (sort-by (juxt #(= :any (:matched-by %)) :order))
-       vec))
+  (let [found (->> (vals @registry)
+                   (keep #(when-let [how (matches? % rom)] (assoc % :matched-by how)))
+                   (sort-by (juxt #(nil? (:file %)) #(= :any (:matched-by %)) :order)))
+        chosen (update-vals (group-by :name found)
+                            #(or (last (filter :file %)) (first %)))]
+    (filterv #(identical? % (chosen (:name %))) found)))
 
 (defn lens-for
   "The first lens (its fields) registered for `rom`, a map
@@ -521,11 +545,13 @@
   "Lens `entry` as the text of a lens file (see nes.inspect.lens-file). It's
   for the ROM with this `sha1`, if that's given, otherwise for the one it's
   registered for. Fields computed by a function can't go in a file, so
-  there's a comment in place of each."
-  ([entry] (source entry nil))
-  ([{:keys [rom name doc fields objects]} sha1]
+  there's a comment in place of each. `title` is what to call the game, if
+  it's not one we know."
+  ([entry] (source entry nil nil))
+  ([entry sha1] (source entry sha1 nil))
+  ([{:keys [rom name doc fields objects]} sha1 title]
    (let [rom (or sha1 rom)]
-     (str "{:roms {" (pr-str rom) " " (pr-str (get @games rom "")) "}\n"
+     (str "{:roms {" (pr-str rom) " " (pr-str (or (title-of rom) title "")) "}\n"
           " :lenses\n"
           " [{:name " (pr-str name)
           (when doc (str "\n   :doc " (pr-str doc)))

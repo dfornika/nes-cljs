@@ -6,8 +6,8 @@
   a lens can read, and there are limits on how long anything is, so that a
   file can't ask for a list of a billion bytes.
 
-  The page doesn't need it for the lenses that come with it (the tests check
-  those), so nothing in the app requires this namespace yet."
+  The page uses it for files that people open (nes.app.lens-files). The
+  lenses that come with it are checked by the tests."
   (:require [clojure.string :as str]
             [malli.core :as m]
             [malli.error :as me]
@@ -185,6 +185,18 @@
 
 (def ^:private explainer (delay (m/explainer schema)))
 
+(def ^:private plainer
+  "Plainer words for some of malli's messages."
+  (merge me/default-errors
+         {::m/missing-key {:error/message {:en "is missing"}}
+          ::m/extra-key {:error/message {:en "isn't one of the names that can go here (is it misspelled?)"}}
+          ::m/invalid-type {:error/fn {:en (fn [{:keys [schema]} _]
+                                             (case (m/type schema)
+                                               (:map :map-of) "should be pairs in { }"
+                                               (:vector :tuple) "should be a list in [ ]"
+                                               :set "should be a set in #{ }"
+                                               "isn't right"))}}}))
+
 (defn- where
   "Which part of `file` the path `in` leads to, in words: \"Mario, :power\"."
   [file in]
@@ -203,7 +215,7 @@
   (if-let [{:keys [errors]} (@explainer file)]
     (vec (distinct (for [{:keys [in] :as e} errors]
                      (str (if (seq in) (where file in) "The file") ": "
-                          (or (me/error-message e) "isn't right")))))
+                          (or (me/error-message e {:errors plainer}) "isn't right")))))
     ;; to the schema, the name of a table is only a keyword
     (try (lens-file/entries file)
          nil

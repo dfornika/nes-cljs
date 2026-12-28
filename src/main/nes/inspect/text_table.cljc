@@ -87,16 +87,26 @@
 (defonce registry (atom {}))
 
 (defn register!
-  "Add a text table: {:rom sha1-or-file-name :name ... :table {byte string}}.
-  Returns its [rom name] key."
-  [{:keys [rom name table] :as entry}]
+  "Add a text table: {:rom sha1-or-file-name :name ... :table {byte string}},
+  and :file if it's from a file that the user opened: it's then used instead of
+  any other of the same name (as lenses are). Returns its key."
+  [{:keys [rom name table file] :as entry}]
   (assert (and rom name (map? table)) "A text table needs :rom, :name and :table (a map)")
-  (swap! registry assoc [rom name] entry)
-  [rom name])
+  (swap! registry assoc [rom name file] entry)
+  [rom name file])
+
+(defn forget-file!
+  "Remove the tables from the user's file called `file`."
+  [file]
+  (swap! registry (fn [r] (into {} (remove #(= file (:file (val %)))) r)))
+  nil)
 
 (defn tables-for
   "The text tables registered for `rom` ({:sha1 ... :name ...}), or for the
   game it's to be treated as (see nes.inspect.lens/matches?)."
   [rom]
-  (vec (sort-by :name (filter #(contains? (set (remove nil? [(:sha1 rom) (:name rom) (:treat-as rom)])) (:rom %))
-                              (vals @registry)))))
+  (->> (vals @registry)
+       (filter #(contains? (set (remove nil? [(:sha1 rom) (:name rom) (:treat-as rom)])) (:rom %)))
+       (group-by :name)
+       (sort-by key)
+       (mapv (fn [[_ same-name]] (or (first (filter :file same-name)) (first same-name))))))

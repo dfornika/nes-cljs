@@ -329,6 +329,33 @@ try {
     check(true, 'unless you say what it is');
   });
 
+  await step('a lens file of your own', async () => {
+    // The guide's first example, as somebody following it would have it
+    const guide = await browser.newPage();
+    guide.on('pageerror', e => errors.push(e.message));
+    await guide.goto(url + 'lenses.html');
+    const text = await guide.locator('pre.file').first().textContent();
+    check(await guide.locator('img').evaluateAll(is => is.every(i => i.complete && i.naturalWidth > 0)), "the guide's pictures are there");
+    await guide.close();
+    const open = t => page.locator('.lens-files input[type=file]')
+      .setInputFiles([{name: 'mine.edn', mimeType: 'text/plain', buffer: Buffer.from(t)}]);
+    await page.click('button:text-is("Samples ▾")');
+    await page.click('button:text-is("Concentration Room")');
+    await page.waitForSelector('.rom-name:has-text("croom")');
+    await page.click('button:text-is("Lens")');
+    await open(text);
+    await page.waitForSelector('td:text-is("tries-left")');
+    check(true, 'a lens file can be opened');
+    await open(text.replace(':u8', ':u7'));
+    const why = await page.locator('.lens-refused').innerText();
+    check(why.includes('My lens, :tries-left') && await page.locator('td:text-is("tries-left")').count() === 1,
+          'a bad one says why, and the one before is still used');
+    await page.click('button[aria-label="Close mine.edn"]');
+    await page.click('.lens-refused button');
+    await page.locator('button:has-text("My lens")').waitFor({state: 'detached'});
+    check(true, 'and closed');
+  });
+
   // Which emulator the game is running on, from the CPU tab
   const machine = async (p = page) => {
     await p.click('button:text-is("CPU")');
