@@ -1,9 +1,11 @@
 (ns nes.inspect.objects-test
   (:require [clojure.test :refer [deftest is testing]]
-            [nes.inspect.lenses.smb :as smb]
-            [nes.inspect.lenses.smb2 :as smb2]
-            [nes.inspect.lenses.smb3 :as smb3]
+            [nes.inspect.bundled :as bundled]
             [nes.inspect.objects :as objects]))
+
+(def ^:private goombas (bundled/objects "smb"))
+(def ^:private things (bundled/objects "smb2"))
+(def ^:private objects-3 (bundled/objects "smb3"))
 
 (defn- ram-with [addr-values]
   {:ram (reduce (fn [ram [a v]] (assoc ram a v)) (vec (repeat 0x800 0)) addr-values)})
@@ -19,19 +21,19 @@
              0x001A 6, 0x0072 2, 0x008B 40, 0x00D3 184}))
 
 (deftest found-by-way-of-a-lens
-  (is (= smb/objects (objects/objects-for {:sha1 smb/sha1})))
+  (is (= goombas (objects/objects-for {:sha1 (bundled/sha1 "smb")})))
   (is (nil? (objects/objects-for {:sha1 "no such game"}))))
 
 (deftest where-they-are
   (is (= [{:slot 0 :name "Goomba" :x 32 :y 192 :w 16 :h 16}
           {:slot 2 :name "green Koopa" :x -8 :y 100 :w 16 :h 24}]
-         (objects/on-screen smb/objects level)))
-  (is (= "object 99" (:name (objects/in-slot smb/objects (assoc-in level [:ram 0x0016] 99) 0)))))
+         (objects/on-screen goombas level)))
+  (is (= "object 99" (:name (objects/in-slot goombas (assoc-in level [:ram 0x0016] 99) 0)))))
 
 (deftest how-big-they-are
   (let [box-of (fn [kind bumps]
                  ((juxt :x :y :w :h)
-                  (objects/in-slot smb/objects (update level :ram assoc 0x0016 kind 0x049A bumps) 0)))]
+                  (objects/in-slot goombas (update level :ram assoc 0x0016 kind 0x049A bumps) 0)))]
     (testing "a lift, and a shorter one in a castle"
       (is (= [32 184 48 8] (box-of 0x26 6)))
       (is (= [32 184 32 8] (box-of 0x26 5))))
@@ -40,7 +42,7 @@
     (is (= [32 184 16 24] (box-of 0x00 3)) "a Koopa, like most things")))
 
 (deftest pointing-at-one
-  (let [slot-at (fn [x y reach] (:slot (objects/nearest (objects/on-screen smb/objects level) x y reach)))]
+  (let [slot-at (fn [x y reach] (:slot (objects/nearest (objects/on-screen goombas level) x y reach)))]
     (is (= 0 (slot-at 40 200 0)))
     (is (= 0 (slot-at 55 200 10)) "a near miss")
     (is (nil? (slot-at 60 200 10)) "and one that isn't so near")
@@ -51,15 +53,15 @@
         (is (= 1 (:slot (objects/nearest two 14 8 0))))))))
 
 (deftest everything-about-one
-  (let [all (mapcat #(objects/addresses smb/objects %) (range 6))]
-    (is (= [0x0011 0x0018] (take 2 (objects/addresses smb/objects 2))))
+  (let [all (mapcat #(objects/addresses goombas %) (range 6))]
+    (is (= [0x0011 0x0018] (take 2 (objects/addresses goombas 2))))
     (is (every? #(< 0 % 0x800) all))
-    (is (apply distinct? (:bytes smb/objects)))
-    (doseq [k [:in-use]] (is (some #{(k smb/objects)} (:bytes smb/objects))))
+    (is (apply distinct? (:bytes goombas)))
+    (doseq [k [:in-use]] (is (some #{(k goombas)} (:bytes goombas))))
     (is (not-any? #{0x0086 0x006D 0x00CE 0x0057} all) "and nothing of Mario's")))
 
 (deftest following-one
-  (let [spec smb/objects
+  (let [spec goombas
         with (fn [s & avs] (update s :ram #(apply assoc % avs)))
         chosen {0 (objects/choose spec level 0 "Goomba")}
         step (fn [chosen s] (objects/follow spec s chosen))
@@ -89,12 +91,11 @@
         (is (= {} (-> chosen (step (with level 0x000F 0)) (step loading) (step next-level))) "gone or not")))))
 
 (deftest every-description-makes-sense
-  (doseq [[game sha1 spec] [["1" smb/sha1 smb/objects]
-                            ["2" smb2/sha1 smb2/nine-slots] ["2, rev 1" smb2/rev-1-sha1 smb2/nine-slots]
-                            ["3" smb3/sha1 smb3/eight-slots] ["3, rev 1" smb3/rev-1-sha1 smb3/eight-slots]]
+  (doseq [[game spec] {"smb" goombas "smb2" things "smb3" objects-3}
+          sha1 (bundled/sha1s game)
           :let [{:keys [slots in-use type x y bytes]} spec
                 each (map #(objects/addresses spec %) (range slots))]]
-    (testing (str "Super Mario Bros. " game)
+    (testing (str game " " sha1)
       (is (= spec (objects/objects-for {:sha1 sha1})))
       (is (every? #(or (< 0 % 0x800) (<= 0x6000 % 0x7FFF)) (flatten each)))
       (is (apply distinct? (flatten each)) "no slot has another's bytes")
@@ -108,17 +109,17 @@
   (testing "Super Mario Bros. 3 scrolls up and down as well"
     (let [s (ram-with {0x0543 0xEF, 0x0665 2, 0x0675 0x72, 0x0095 0xCA, 0x00A7 0x90, 0x008C 1, 0x0674 0x26,
                        0x0664 2, 0x0094 0xC0, 0x00A6 0x90, 0x008B 3})]
-      (is (= [{:slot 4 :name "Goomba" :x 202 :y 161 :w 16 :h 16}] (objects/on-screen smb3/eight-slots s))))))
+      (is (= [{:slot 4 :name "Goomba" :x 202 :y 161 :w 16 :h 16}] (objects/on-screen objects-3 s))))))
 
 (deftest standing-still
-  (is (nil? (objects/to-go-on smb2/nine-slots (ram-with {0x00D8 1}))) "about to scroll")
-  (is (= [[0x00D8 0]] (objects/to-go-on smb2/nine-slots (ram-with {0x00D8 6}))) "scrolling down")
-  (is (= [[0x0747 0]] (objects/to-go-on smb/objects (ram-with {0x0747 0xFF}))) "Mario is dying")
-  (is (nil? (objects/to-go-on smb/objects (ram-with {})))))
+  (is (nil? (objects/to-go-on things (ram-with {0x00D8 1}))) "about to scroll")
+  (is (= [[0x00D8 0]] (objects/to-go-on things (ram-with {0x00D8 6}))) "scrolling down")
+  (is (= [[0x0747 0]] (objects/to-go-on goombas (ram-with {0x0747 0xFF}))) "Mario is dying")
+  (is (nil? (objects/to-go-on goombas (ram-with {})))))
 
 (deftest playing-or-not
   (let [playing {0x0100 0xC0, 0x070A 1}
-        playing? #(objects/playing? smb3/eight-slots (ram-with (merge playing %)))]
+        playing? #(objects/playing? objects-3 (ram-with (merge playing %)))]
     (is (playing? {}))
     (is (not (playing? {0x0100 0})) "loading")
     (is (not (playing? {0x070A 0})) "the map")

@@ -1,0 +1,212 @@
+;; Lenses for Mega Man 2 (USA), Capcom, 1989.
+;;
+;; Most addresses come from the Data Crystal wiki's RAM map,
+;; https://datacrystal.tcrf.net/wiki/Mega_Man_2/RAM_map (content under the
+;; GNU Free Documentation License 1.2), checked against the game running
+;; in this emulator. Fields marked 'found here' aren't on that page; they
+;; were worked out by watching the game's memory with snapshots:
+;;
+;; - $00A9 is the weapon in use: it went 0 -> 1 when the next weapon down
+;;   the pause menu was chosen.
+;; - $002A is the stage select cursor on the stage select screen, but
+;;   inside a stage it's 2 in Wood Man's stage: the stage number, in the
+;;   same order as the weapon bits at $009A (Heat Man 0 ... Crash Man 7).
+;; - The game keeps everything that moves in 32 'object slots', one byte
+;;   per slot in each of several tables: $0400 (which sprite/animation),
+;;   $0420 (flags: bit 7 = in use, bit 6 = facing right), $0440 (X screen),
+;;   $0460 (X pixel), $04A0 (Y), and $06C0 (hit points). Slot 0 is Mega
+;;   Man and slot 1 the boss; his weapons (and effects, like the spark
+;;   when he's hit) appeared in slots 2-15, and enemies in 16-31. (Data Crystal's 'enemy HP at $06C2-$06E1' is the same table
+;;   from slot 2 on.)
+;; - $001C goes up every frame, paused or not.
+;;
+;; Some entries on the wiki didn't match this version and are left out:
+;; facing ($0F12), position ($0F15/$0F16) and the gameplay frame counter
+;; ($0F39) all stayed 0 here. ($0F12 is really $0712, as RAM repeats every
+;; 2 KB.)
+;;
+;; ROM lenses ("Boss weaknesses", "Game rules", "Credits") read the
+;; cartridge, at the file offsets of the wiki's ROM map,
+;; https://datacrystal.tcrf.net/wiki/Mega_Man_2/ROM_map. Every default
+;; value listed there that's used here was checked against the ROM. Change
+;; one in the Lens tab and the game changes: make the Mega Buster do 28
+;; damage to Heat Man, say.
+;;
+;; The text tables are the wiki's, https://datacrystal.tcrf.net/wiki/Mega_Man_2/TBL,
+;; plus digits ($30-$39) for the credits table, found here in the ending
+;; credits ('NO.009' for Metal Man). That table also turns out to be the
+;; one for the stage select screen.
+
+{:roms {"2ec08f9341003ded125458df8697ca5ef09d2209" "Mega Man 2 (USA)"}
+
+ :tables
+ {;; In the order the game numbers them: the order of the weapon bits at $009A,
+  ;; and of stages inside the game
+  :robot-masters
+  {0 "Heat Man" 1 "Air Man" 2 "Wood Man" 3 "Bubble Man" 4 "Quick Man" 5 "Flash Man" 6 "Metal Man"
+   7 "Crash Man"}
+
+  ;; The pause menu, top to bottom: the values of $00A9
+  :weapons
+  {0 "Mega Buster" 1 "Atomic Fire" 2 "Air Shooter" 3 "Leaf Shield" 4 "Bubble Lead" 5 "Quick Boomerang"
+   6 "Time Stopper" 7 "Metal Blade" 8 "Crash Bomber" 9 "Item-1" 10 "Item-2" 11 "Item-3"}
+
+  ;; What each object slot is for
+  :slots
+  {0 "Mega Man" 1 "boss" 2 "weapon or effect" 3 "weapon or effect" 4 "weapon or effect"
+   5 "weapon or effect" 6 "weapon or effect" 7 "weapon or effect" 8 "weapon or effect"
+   9 "weapon or effect" 10 "weapon or effect" 11 "weapon or effect" 12 "weapon or effect"
+   13 "weapon or effect" 14 "weapon or effect" 15 "weapon or effect" 16 "enemy" 17 "enemy" 18 "enemy"
+   19 "enemy" 20 "enemy" 21 "enemy" 22 "enemy" 23 "enemy" 24 "enemy" 25 "enemy" 26 "enemy" 27 "enemy"
+   28 "enemy" 29 "enemy" 30 "enemy" 31 "enemy"}
+
+  ;; Letters on the title screen (and other screens drawn with the same tiles)
+  :title-letters
+  [:runs {0xA0 "082©t9m1" 0xC0 " ABCDEFGHIJKLMNOPQRSTUVWXYZr.,'!"}]
+
+  ;; The few letters the game uses during play: the pause menu
+  :in-game-letters
+  [:runs {0x95 "NEXTWFAQBMHC→>●0123456789:P"}]
+
+  ;; The ending credits, and the stage select screen. The digits, as in "NO.009",
+  ;; were found here
+  :credits-letters
+  [:runs {0x01 "ABCDEFGHIJKLMNOPQRSTUVWXYZr.,'! " 0x30 "0123456789"}]}
+
+ :text-tables
+ [{:name "Title screen" :table :title-letters}
+  {:name "In game (pause menu)" :table :in-game-letters}
+  {:name "Credits and stage select" :table :credits-letters}]
+
+ :lenses
+ [{:name "Mega Man"
+   :doc "Health, lives, the weapon in use, where he is and what he's standing on."
+   :fields
+   [[:hp [:u8 0x06C0]]
+    [:lives [:u8 0x00A8]]
+    [:energy-tanks [:u8 0x00A7]]
+    [:weapon [:enum 0x00A9 :weapons]]   ; found here
+    [:x [:split 0x0460 0x0440]]
+    [:y [:u8 0x04A0]]
+    [:facing [:enum [:part 0x0420 6 1] {0 "left" 1 "right"}]] ; found here
+    [:standing-on [:enum 0x0032 {0 "air" 1 "ground" 2 "ladder" 3 "spikes or lava"
+                                 4 "water" 5 "conveyor →" 6 "conveyor ←" 7 "ice"}]]
+    [:shooting [:enum 0x003D {0 "no" 1 "yes" 3 "throwing"}]]
+    [:arm-down-in [:u8 0x0036]]
+    [:invincible-for [:u8 0x004B]]
+    [:difficulty [:enum 0x00CB {0 "normal" 1 "difficult"}]]]}
+
+  {:name "Arsenal"
+   :doc "Weapons and items collected, and their energy (28 is full)."
+   :fields
+   [[:weapons [:bits 0x009A {:atomic-fire 0 :air-shooter 1 :leaf-shield 2 :bubble-lead 3 :quick-boomerang 4 :time-stopper 5 :metal-blade 6
+                      :crash-bomber 7}]]
+    [:items [:bits 0x009B {:item-1 0 :item-2 1 :item-3 2}]]
+    [:ammo [:struct 0x009C [:atomic-fire :u8 :air-shooter :u8 :leaf-shield :u8
+                            :bubble-lead :u8 :quick-boomerang :u8 :time-stopper :u8
+                            :metal-blade :u8 :crash-bomber :u8
+                            :item-1 :u8 :item-2 :u8 :item-3 :u8]]]
+    ;; beating one is how he gets the weapon, so these are the same bits
+    [:robot-masters-beaten [:bits 0x009A {:heat-man 0 :air-man 1 :wood-man 2 :bubble-man 3 :quick-man 4 :flash-man 5
+                                   :metal-man 6 :crash-man 7}]]]}
+
+  {:name "Stage"
+   :doc "Which stage, the boss's health, and the camera."
+   :fields
+   [[:stage-or-cursor [:u8 0x002A]]   ; see above
+    [:stage [:enum 0x002A :robot-masters "Dr. Wily's castle, or the stage select"]]
+    [:boss-hp [:u8 0x06C1]]
+    [:camera [:enum 0x001B {0 "following" 1 "redrawing the nametable"
+                            2 "frozen (before/after a screen change)" 0x80 "scrolling vertically"}]]
+    [:camera-x [:split 0x001F 0x0020]]
+    [:camera-y [:u8 0x0022]]
+    [:frame-counter [:u8 0x001C]]   ; found here
+    [:palette-cycle [:struct 0x0354 [:pattern :u8 :frames-per-step :u8]]]]}
+
+  {:name "Objects"
+   :doc "The 32 object slots: Mega Man (0), the boss (1), his weapons and effects (2-15) and enemies (16-31)."
+   :fields
+   [[:objects [:table {:slots 32
+                       :in-use [:bit 0x0420 7]
+                       :columns [[:slot [:slot]]
+                                 [:kind [:enum [:slot] :slots]]
+                                 [:sprite [:u8 0x0400]]
+                                 [:x [:split 0x0460 0x0440]]
+                                 [:y [:u8 0x04A0]]
+                                 [:facing [:enum [:part 0x0420 6 1] {0 "left" 1 "right"}]]
+                                 [:hp [:u8 0x06C0]]]}]]
+    [:enemies [:count [:table {:slots [16 31]
+                               :in-use [:bit 0x0420 7]
+                               :columns [[:slot [:slot]]]}]]]]}
+
+  {:name "Input & sound"
+   :doc "The controller as the game sees it, and the sound requests it makes."
+   :fields
+   [[:buttons-held [:bits 0x0023 {:a 0 :b 1 :select 2 :start 3 :up 4 :down 5 :left 6 :right 7}]]
+    [:buttons-new [:bits 0x0027 {:a 0 :b 1 :select 2 :start 3 :up 4 :down 5 :left 6 :right 7}]]
+    [:sound-effect-queued [:u8 0x0580]]
+    [:sfx-strobe [:u8 0x0066]]
+    [:music-strobe [:u8 0x0067]]]}
+
+  {:name "Boss weaknesses"
+   :doc "Damage each weapon does to each boss, from the cartridge. $80 and up heals instead. Click a number to change it in the game."
+   :fields
+   [;; Each table has a byte for each boss. (The Time Stopper has none: it hurts
+    ;; only Flash Man, by other means.)
+    [:mega-buster [:rom [:struct 0x2E952 [:heat-man :u8 :air-man :u8 :wood-man :u8 :bubble-man :u8 :quick-man :u8
+                                           :flash-man :u8 :metal-man :u8 :crash-man :u8 :mecha-dragon :u8 :picopico-kun :u8
+                                           :guts-tank :u8 :boobeam-trap :u8 :wily-machine :u8 :alien :u8]]]]
+    [:atomic-fire [:rom [:struct 0x2E960 [:heat-man :u8 :air-man :u8 :wood-man :u8 :bubble-man :u8 :quick-man :u8
+                                           :flash-man :u8 :metal-man :u8 :crash-man :u8 :mecha-dragon :u8 :picopico-kun :u8
+                                           :guts-tank :u8 :boobeam-trap :u8 :wily-machine :u8 :alien :u8]]]]
+    [:air-shooter [:rom [:struct 0x2E96E [:heat-man :u8 :air-man :u8 :wood-man :u8 :bubble-man :u8 :quick-man :u8
+                                           :flash-man :u8 :metal-man :u8 :crash-man :u8 :mecha-dragon :u8 :picopico-kun :u8
+                                           :guts-tank :u8 :boobeam-trap :u8 :wily-machine :u8 :alien :u8]]]]
+    [:leaf-shield [:rom [:struct 0x2E97C [:heat-man :u8 :air-man :u8 :wood-man :u8 :bubble-man :u8 :quick-man :u8
+                                           :flash-man :u8 :metal-man :u8 :crash-man :u8 :mecha-dragon :u8 :picopico-kun :u8
+                                           :guts-tank :u8 :boobeam-trap :u8 :wily-machine :u8 :alien :u8]]]]
+    [:bubble-lead [:rom [:struct 0x2E98A [:heat-man :u8 :air-man :u8 :wood-man :u8 :bubble-man :u8 :quick-man :u8
+                                           :flash-man :u8 :metal-man :u8 :crash-man :u8 :mecha-dragon :u8 :picopico-kun :u8
+                                           :guts-tank :u8 :boobeam-trap :u8 :wily-machine :u8 :alien :u8]]]]
+    [:quick-boomerang [:rom [:struct 0x2E998 [:heat-man :u8 :air-man :u8 :wood-man :u8 :bubble-man :u8 :quick-man :u8
+                                               :flash-man :u8 :metal-man :u8 :crash-man :u8 :mecha-dragon :u8 :picopico-kun :u8
+                                               :guts-tank :u8 :boobeam-trap :u8 :wily-machine :u8 :alien :u8]]]]
+    [:crash-bomber [:rom [:struct 0x2E9A6 [:heat-man :u8 :air-man :u8 :wood-man :u8 :bubble-man :u8 :quick-man :u8
+                                            :flash-man :u8 :metal-man :u8 :crash-man :u8 :mecha-dragon :u8 :picopico-kun :u8
+                                            :guts-tank :u8 :boobeam-trap :u8 :wily-machine :u8 :alien :u8]]]]
+    [:metal-blade [:rom [:struct 0x2E9B4 [:heat-man :u8 :air-man :u8 :wood-man :u8 :bubble-man :u8 :quick-man :u8
+                                           :flash-man :u8 :metal-man :u8 :crash-man :u8 :mecha-dragon :u8 :picopico-kun :u8
+                                           :guts-tank :u8 :boobeam-trap :u8 :wily-machine :u8 :alien :u8]]]]]}
+
+  {:name "Game rules"
+   :doc "Numbers the game's code is built around, from the cartridge. Change one and the game plays differently (the stage restarts with some)."
+   :fields
+   [[:max-energy [:rom [:u8 0x038315]]]
+    [:starting-energy [:rom [:u8 0x0380D5]]]
+    [:max-energy-tanks [:rom [:u8 0x038382]]]
+    [:max-lives [:rom [:u8 0x038390]]]
+    [:energy-tank-refill [:rom [:u8 0x0352AC]]]
+    [:large-energy-pellet [:rom [:u8 0x0382FD]]]
+    [:small-energy-pellet [:rom [:u8 0x038301]]]
+    [:jump-height [:rom [:u8 0x038A81]]]
+    [:walk-speed-pixels [:rom [:u8 0x038921]]]
+    [:walk-speed-256ths [:rom [:u8 0x03892C]]]
+    [:buster-shot-speed [:rom [:u8 0x03D4A7]]]
+    [:buster-shots-on-screen+1 [:rom [:u8 0x03DA83]]]
+    [:buster-sound [:rom [:u8 0x03DA91]]]
+    [:crash-bomb-fuse [:rom [:u8 0x03E09C]]]]}
+
+  {:name "Credits"
+   :doc "Text from the cartridge, through the credits text table. Edit it and see it in the ending (or on the stage select screen)."
+   :fields
+   [[:thank-you [:rom [:text 0x24F87 24 :credits-letters]]]
+    [:presented-by [:rom [:text 0x24F9F 12 :credits-letters]]]
+    [:publisher [:rom [:text 0x24FAB 13 :credits-letters]]]
+    [:stage-select-prompt [:rom [:text 0x2EE5A 12 :credits-letters]]]]}
+
+  {:name "Screen text"
+   :doc "The background tiles on screen now, read as text through each of the game's text tables. Only the right table makes sense for each screen."
+   :fields
+   [[:title-font [:screen-text :title-letters]]
+    [:credits-font [:screen-text :credits-letters]]
+    [:pause-menu-font [:screen-text :in-game-letters]]]}]}

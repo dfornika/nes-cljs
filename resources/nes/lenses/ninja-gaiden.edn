@@ -1,0 +1,80 @@
+;; Lenses for Ninja Gaiden (USA), Tecmo, 1989.
+;;
+;; Addresses from the Data Crystal wiki's RAM map (content under the GNU
+;; Free Documentation License 1.2), TASVideos' page on the game, and a
+;; commented disassembly. All three agree on the ones here:
+;; - https://datacrystal.tcrf.net/wiki/Ninja_Gaiden_(NES)/RAM_map
+;; - https://tasvideos.org/GameResources/NES/NinjaGaiden
+;; - https://github.com/0xe1f/NinjaGaidenNES
+;;
+;; Not yet checked against the game running in this emulator.
+;;
+;; From the disassembly:
+;; - The names of the enemies, and what the numbers for weapons mean.
+;; - The score's a plain number, and the game shows it as four digits.
+;; - Health is 16 when full: the bar has eight marks, worth two each.
+;; - There are eight slots for enemies and the things they throw. When
+;;   they're full, nothing more can appear.
+
+{:roms {"15f245161179ab1959b7dc20e82add024d23aa3d" "Ninja Gaiden (USA)"}
+
+ :tables
+ {:weapons
+  {0 "none" 0x80 "Art of the Fire Wheel" 0x81 "throwing star" 0x82 "windmill throwing star"
+   0x84 "invincible fire wheel" 0x85 "jump and slash"}
+
+  :enemies
+  {0x00 "boxer" 0x01 "machine gunner" 0x02 "axe thrower" 0x03 "batter" 0x04 "knife thrower"
+   0x05 "crouching soldier" 0x06 "jump kicker" 0x07 "running soldier" 0x08 "bat" 0x09 "dog"
+   0x0A "dog, waiting" 0x0B "bird" 0x0C "jetpack ninja" 0x0D "running ninja" 0x0E "stone man"
+   0x0F "ghoul, crouched" 0x10 "ghoul, waiting" 0x11 "bullet" 0x12 "axe" 0x13 "knife" 0x14 "bullet"
+   0x15 "shuriken" 0x16 "stone man's ring" 0x17 "Barbarian" 0x18 "Bomberhead" 0x19 "Basaquer"
+   0x1A "Basaquer's shot" 0x1B "Kelbeross" 0x1C "Kelbeross's fireball" 0x1E "Bloody Malth"
+   0x1F "Bloody Malth's lightning" 0x21 "Masked Devil" 0x23 "Masked Devil's fireballs"
+   0x24 "Masked Devil" 0x25 "Jaquio" 0x26 "the Demon's head" 0x27 "Jaquio's fireball" 0x28 "the Demon"
+   0x29 "the Demon's fireballs" 0x2A "Bomberhead's sickle" 0x2B "the Demon's tail"}}
+
+ :lenses
+ [{:name "Ryu"
+   :doc "Health (16 is full), lives, ninpo, and the weapon it's spent on. Pick a weapon to give it to him."
+   :fields
+   [[:health [:u8 0x0065]]
+    [:lives [:u8 0x0076]]
+    [:ninpo [:u8 0x0064]]
+    [:weapon [:enum 0x00C9 :weapons]]
+    [:x-on-screen [:u8.8 0x0085]]
+    [:y [:u8 0x008A]]
+    [:x-speed [:s8.8 0x00AC]]
+    [:y-speed [:s8 0x0089]]
+    [:is [:bits 0x0084 {:facing-left 6 :in-the-air 2 :flickering 4 :cant-be-hurt 1}]]
+    [:touching [:bits 0x008C {:wall-on-right 0 :wall-on-left 2 :platform 4 :ladder 5}]]
+    [:hurt-timer [:u8 0x0095]]]}
+
+  {:name "Game"
+   :doc "Score, time, where you are, and the boss's health bar."
+   :fields
+   [[:score [:u16 0x0060]]
+    [:time [:u8 0x0063]]
+    [:boss-health-bar [:u8 0x0066]]
+    [:area [:u8 0x006D]]
+    [:room [:u8 0x006E]]
+    [:screens-in-room [:u8 0x0053]]
+    [:scrolled-to [:u16 0x0051]]
+    [:enemies-frozen [:bits 0x00D0 {:frozen 7}]]
+    [:buttons-held [:bits 0x0028 {:right 0 :left 1 :down 2 :up 3 :start 4 :select 5 :b 6 :a 7}]]
+    [:frame-counter [:u8 0x00BF]]]}
+
+  {:name "Enemies"
+   :doc "The eight slots for enemies and what they throw. Bosses are in here too."
+   :fields
+   [[:enemies [:table {:slots 8
+                       :in-use [:slot-bit 0x0073]
+                       :columns [[:slot [:slot]]
+                                 [:type [:enum 0x0400 :enemies]]
+                                 [:x [:u8 0x0460]]
+                                 [:y [:u8 0x0480]]
+                                 [:health [:u8 0x0490]]
+                                 [:facing [:enum [:part 0x0440 6 1] {0 "right" 1 "left"}]]
+                                 [:dying [:bit 0x0498 4]]]}]]
+    [:health [:array 0x0490 8 :u8]]
+    [:types [:array 0x0400 8 [:enum :enemies]]]]}]}

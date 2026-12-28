@@ -1,7 +1,7 @@
 (ns nes.inspect.lenses.megaman2-test
   (:require [clojure.test :refer [deftest is]]
-            [nes.inspect.lens :as lens]
-            [nes.inspect.lenses.megaman2 :as mm2]))
+            [nes.inspect.bundled :as bundled]
+            [nes.inspect.lens :as lens]))
 
 (defn- snapshot-with-ram [addr-values]
   {:ram (reduce (fn [ram [a v]] (assoc ram a v)) (vec (repeat 0x800 0)) addr-values)
@@ -18,27 +18,29 @@
     0x0023 0x82}))
 
 (deftest mega-man
-  (let [v (lens/interpret mm2/mega-man wood-man-stage)]
+  (let [v (lens/interpret (bundled/fields "megaman2" "Mega Man") wood-man-stage)]
     (is (= 28 (:hp v)))
     (is (= "Mega Buster" (:weapon v)))
     (is (= 248 (:x v)))
-    (is (= :right (:facing v)))
+    (is (= "right" (:facing v)))
     (is (= "ground" (:standing-on v)))))
 
+(defn- pressed "What's true in `bits`." [bits] (keep (fn [[k on?]] (when on? k)) bits))
+
 (deftest stage-and-arsenal
-  (is (= "Wood Man" (:stage (lens/interpret mm2/stage wood-man-stage))))
-  (is (= ["Heat Man" "Wood Man"]
-         (:robot-masters-beaten (lens/interpret mm2/arsenal wood-man-stage))))
-  (is (= [:b :right] (:buttons-held (lens/interpret mm2/input-and-sound wood-man-stage)))))
+  (is (= "Wood Man" (:stage (lens/interpret (bundled/fields "megaman2" "Stage") wood-man-stage))))
+  (is (= [:heat-man :wood-man]
+         (pressed (:robot-masters-beaten (lens/interpret (bundled/fields "megaman2" "Arsenal") wood-man-stage)))))
+  (is (= [:b :right] (pressed (:buttons-held (lens/interpret (bundled/fields "megaman2" "Input & sound") wood-man-stage))))))
 
 (deftest objects
-  (let [objs (mm2/objects wood-man-stage)]
+  (let [objs (:objects (lens/interpret (bundled/fields "megaman2" "Objects") wood-man-stage))]
     (is (= [0 4 30] (map :slot objs)))
-    (is (= [:mega-man :weapon-or-effect :enemy] (map :kind objs)))
-    (is (= {:x 328 :y 104 :hp 20 :facing :left}
+    (is (= ["Mega Man" "weapon or effect" "enemy"] (map :kind objs)))
+    (is (= {:x 328 :y 104 :hp 20 :facing "left"}
            (select-keys (last objs) [:x :y :hp :facing])))))
 
 (deftest registered-by-hash
   (is (= ["Mega Man" "Arsenal" "Stage" "Objects" "Input & sound"
           "Boss weaknesses" "Game rules" "Credits" "Screen text" "Machine"]
-         (map :name (lens/lenses-for {:sha1 mm2/sha1 :name "Mega Man II.nes"})))))
+         (map :name (lens/lenses-for {:sha1 (bundled/sha1 "megaman2") :name "Mega Man II.nes"})))))

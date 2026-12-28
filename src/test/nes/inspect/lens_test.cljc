@@ -1,7 +1,6 @@
 (ns nes.inspect.lens-test
   (:require [nes.bytes :as bytes]
-            [clojure.test :refer [deftest is]]
-            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
             [nes.inspect.lens :as lens]
             [nes.inspect.snapshot :as snapshot]))
 
@@ -24,17 +23,6 @@
     (finally
       (doseq [[r n] [["test.nes" "B"] ["0123abcd" "A"] ["other.nes" "C"] ["two.nes" "Main"]]]
         (lens/unregister! r n)))))
-
-(deftest lens-source
-  (let [src (lens/source {:rom "game.nes" :name "Player"
-                          :fields [[:lives [:u8 0x075A]]
-                                   [:pos [:struct 0x86 [:x :u8 :y :u8]]]
-                                   [:f [:fn identity]]]}
-                         "abc123")]
-    (is (str/includes? src "{:rom \"abc123\" ; game.nes"))
-    (is (str/includes? src "[:lives [:u8 0x075A]]"))
-    (is (str/includes? src "[:pos [:struct 0x0086 [:x :u8 :y :u8]]]"))
-    (is (str/includes? src "[:f [:fn (fn [s] ...)]]"))))
 
 (defn- snap-with [ram rom]
   (snapshot/with-rom-file
@@ -85,3 +73,59 @@
   (is (lens/editable? [:bits 0 {:a 0}] [:a]))
   (is (not (lens/editable? [:fn identity])))
   (is (not (lens/editable? [:screen-text table]))))
+
+(deftest parts-of-bytes-and-numbers-in-pieces
+  (let [s (snap-with {0x10 0x34 0x11 0x12 0x20 2r10100110 0x30 5 0x31 4 0x32 3 0x400 1} [])
+        read #(lens/read-field s %)]
+    (is (= 0x134 (read [:split 0x10 0x400])))
+    (is (= 0x011234 (read [:split 0x10 0x11 0x400])))
+    (is (= [10 6 1] (map read [[:part 0x20 4 4] [:part 0x20 0 4] [:part 0x20 5 1]])))
+    (is (= [true false] (map read [[:bit 0x20 7] [:bit 0x20 0]])))
+    (is (= 345 (read [:digits-le 0x30 3])))
+    (is (= 6 (read [:adjust {:plus 1} [:u8 0x30]])))
+    (is (= 2.5 (read [:adjust {:divide 2} [:u8 0x30]])))
+    (is (= 53 (read [:sum [[:adjust {:times 10} [:u8 0x30]] [:u8 0x32]]])))
+    (is (= {:high 10 :five 5} (read [:group [[:high [:part 0x20 4 4]] [:five [:u8 0x30]]]])))
+    (is (= "right" (read [:enum [:part 0x20 5 1] {0 "left" 1 "right"}])))
+    (is (= ["other" 5] (map read [[:enum 0x30 {1 "one"} "other"] [:enum 0x30 {1 "one"}]])))
+    (is (= ["b, c" "fine"] (map read [[:flags 0x20 {1 "b" 0 "a" 2 "c"} "fine"] [:flags 0x7FF {0 "a"} "fine"]])))
+    (testing "where nothing can be read"
+      (is (every? nil? (map read [[:split 0x10 0x4000] [:part 0x4000 0 4] [:bit 0x4000 0] [:adjust {:plus 1} [:u8 0x4000]]
+                                  [:sum [[:u8 0x4000]]] [:slot]]))))))
+
+(deftest tables-of-things
+  (let [s (snap-with {0x10 1, 0x11 0, 0x12 2       ; in use: slots 0 and 2
+                      0x20 9, 0x21 8, 0x22 7
+                      0x30 1, 0x34 2, 0x38 3       ; four bytes to a slot
+                      0x40 2r100, 0x41 2r10} [])
+        table (fn [m] (lens/read-field s [:table m]))]
+    (is (= [{:slot 0 :x 9 :hp 1} {:slot 2 :x 7 :hp 3}]
+           (table {:slots 3 :in-use [:u8 0x10] :columns [[:slot [:slot]] [:x [:u8 0x20]] [:hp [:every 4 [:u8 0x30]]]]})))
+    (is (= [1 2 3] (map :hp (table {:slots 3 :every 4 :columns [[:hp [:u8 0x30]]]}))))
+    (is (= [8 7] (map :x (table {:slots [1 2] :columns [[:x [:u8 0x20]]]}))) "addresses are slot 0's")
+    (is (= [2] (map :slot (table {:slots 3 :in-use [:u8 0x10] :empty #{0 1} :columns [[:slot [:slot]]]}))))
+    (is (= [0 1 2] (map :slot (table {:slots 3 :in-use [:u8 0x10] :always #{1} :columns [[:slot [:slot]]]}))))
+    (is (= [2 9] (map :slot (table {:slots 16 :in-use [:slot-bit 0x40] :columns [[:slot [:slot]]]}))) "a bit for each")
+    (is (= [2 9] (map :slot (table {:slots 16 :every 4 :in-use [:slot-bit 0x40] :columns [[:slot [:slot]]]}))))
+    (is (= 2 (lens/read-field s [:count [:table {:slots 3 :in-use [:u8 0x10] :columns [[:slot [:slot]]]}]])))
+    (let [many (for [i (range 20)] [(keyword (str "c" i)) [:slot]])]
+      (is (= (map first many) (keys (first (table {:slots 1 :columns many})))) "columns stay in order"))))
+
+(deftest writing-parts-and-pieces
+  (let [s (snap-with {0x20 2r10100110} [])
+        writes (fn [& args] (mapv (juxt :addr :value) (apply lens/writes s args)))]
+    (is (= [[0x10 0x34] [0x400 1]] (writes [:split 0x10 0x400] 0x134)))
+    (is (= [[0x20 2r00110110]] (writes [:part 0x20 4 4] 3)))
+    (is (= [[0x20 2r10100111]] (writes [:bit 0x20 0] true)))
+    (is (= [[0x20 2r10000110]] (writes [:enum [:part 0x20 5 1] {0 "left" 1 "right"}] "left")))
+    (is (= [[0x30 5] [0x31 4] [0x32 3]] (writes [:digits-le 0x30 3] 345)))
+    (is (= [[0x10 7]] (writes [:adjust {:plus 1} [:u8 0x10]] 8)))
+    (is (= [[0x10 0xD2] [0x11 4]] (writes [:adjust {:times 10} [:split 0x10 0x11]] 12340)))
+    (is (= [[0x10 0x80] [0x11 1]] (writes [:adjust {:divide 256} [:split 0x10 0x11]] 1.5)))
+    (is (= [[0x11 9]] (writes [:group [[:a [:u8 0x10]] [:b [:u8 0x11]]]] [:b] 9)))
+    (is (= [] (writes [:enum 0x10 {0 "no"}] "what?")))
+    (is (lens/editable? [:adjust {:plus 1} [:u8 1]]))
+    (is (lens/editable? [:group [[:a [:u8 1]] [:b [:sum [[:u8 1]]]]]] [:a]))
+    (is (not (lens/editable? [:group [[:a [:u8 1]] [:b [:sum [[:u8 1]]]]]] [:b])))
+    (is (not-any? lens/editable? [[:sum [[:u8 1]]] [:slot] [:table {:slots 1 :columns []}] [:flags 1 {} ""]
+                                  [:enum [:slot] {}]]))))

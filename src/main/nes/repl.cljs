@@ -38,7 +38,7 @@
     (look)                   ; the game's state through its lenses
     (lenses)                 ; which lenses the loaded game has
     (lens! \"Player\" {:lives [:u8 0x075A]})  ; try out a lens; it shows in the Lens tab
-    (lens-source \"Player\")   ; print it as code to paste into a file
+    (lens-source \"Player\")   ; print it as a lens file (EDN)
 
     (load! \"catch\")         ; a sample game, with its names (resources/public/roms/cartridj)
     (load! \"roms/croom/croom.nes\")   ; or any ROM the site serves
@@ -65,21 +65,7 @@
             [nes.emulator :as emu]
             [nes.inspect.lens :as lens]
             [nes.inspect.overlay :as overlay]
-            ;; game-specific lenses register themselves when loaded
-            [nes.inspect.lenses.batman]
-            [nes.inspect.lenses.castlevania]
-            [nes.inspect.lenses.croom]
-            [nes.inspect.lenses.final-fantasy]
-            [nes.inspect.lenses.megaman2]
-            [nes.inspect.lenses.megaman3]
-            [nes.inspect.lenses.metroid]
-            [nes.inspect.lenses.ninja-gaiden]
-            [nes.inspect.lenses.ninja-gaiden-2]
-            [nes.inspect.lenses.punch-out]
-            [nes.inspect.lenses.smb]
-            [nes.inspect.lenses.smb2]
-            [nes.inspect.lenses.smb3]
-            [nes.inspect.lenses.zelda]
+            [nes.inspect.lenses]   ; (the lenses for particular games register themselves)
             [nes.inspect.snapshot :as snapshot]
             [nes.app.state :refer [db]]
             [nes.inspect.text-table :as text-table]))
@@ -419,8 +405,8 @@
    (lens/interpret (:fields (find-lens lens-name)) s)))
 
 (defn lens-source
-  "Print lens `lens-name` (default: the one in the Lens tab) as a
-  `register!` form, ready to paste into a file under src/main/nes/lenses."
+  "Print lens `lens-name` (default: the one in the Lens tab) as a lens file
+  (see nes.inspect.lens-file), like those in resources/nes/lenses."
   ([] (lens-source (or (:lens-name @db) (first (lenses)))))
   ([lens-name]
    (println (lens/source (find-lens lens-name) (:sha1 (rom))))))

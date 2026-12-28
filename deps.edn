@@ -13,6 +13,8 @@
         cljs-http/cljs-http {:mvn/version "0.1.48"}
         reagent/reagent {:mvn/version "2.0.1"
                          :exclusions [cljsjs/react cljsjs/react-dom]}
+        ;; what a lens file may have in it (nes.inspect.lens-schema)
+        metosin/malli {:mvn/version "0.20.4"}
         ;; For the in-browser editor (the :web build): SCI interprets
         ;; ClojureScript typed into the page; sci.configs exposes Reagent to it.
         org.babashka/sci {:mvn/version "0.15.59"}

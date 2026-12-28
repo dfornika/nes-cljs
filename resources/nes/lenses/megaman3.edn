@@ -1,0 +1,86 @@
+;; Lenses for Mega Man 3 (USA), Capcom, 1990.
+;;
+;; Addresses from the Data Crystal wiki's RAM map (content under the GNU
+;; Free Documentation License 1.2), checked against how they're used in a
+;; disassembly:
+;; - https://datacrystal.tcrf.net/wiki/Mega_Man_3_(NES)/RAM_map
+;; - https://github.com/refreshing-lemonade/megaman3-disassembly
+;;
+;; Not yet checked against the game running in this emulator.
+;;
+;; From the disassembly:
+;; - Energy, for Mega Man and for each weapon, is in the low five bits of
+;;   a byte: 28 is full. The top bit means he has the weapon. So a full bar
+;;   is 28 + 128 = 156, and that's the number to type in.
+;; - Lives are decimal: $10 means ten.
+;; - An enemy's energy is also in the low five bits. The top three say it
+;;   has just been hit and can't be again yet.
+;; - Everything that moves is in one of 32 slots. Slot 0 is Mega Man.
+
+{:roms {"6780b3fcc547c013ee45afac6bb30c6fc6d8b46e" "Mega Man 3 (USA)"}
+
+ :tables
+ {;; In the order the game keeps them: a weapon, then one of Rush's shapes
+  :weapons
+  {0 "Mega Buster" 1 "Gemini Laser" 2 "Needle Cannon" 3 "Hard Knuckle" 4 "Magnet Missile" 5 "Top Spin"
+   6 "Search Snake" 7 "Rush Coil" 8 "Spark Shock" 9 "Rush Marine" 10 "Shadow Blade" 11 "Rush Jet"}
+
+  :stages
+  {0 "Needle Man" 1 "Magnet Man" 2 "Gemini Man" 3 "Hard Man" 4 "Top Man" 5 "Snake Man" 6 "Spark Man"
+   7 "Shadow Man" 8 "Needle Man, Doc Robot" 9 "Gemini Man, Doc Robot" 10 "Spark Man, Doc Robot"
+   11 "Shadow Man, Doc Robot" 12 "Wily's castle 1" 13 "Wily's castle 2" 14 "Wily's castle 3"
+   15 "Wily's castle 4" 16 "Wily's castle 5" 17 "Wily's castle 6" 20 "the ending" 22 "Dr. Light's lab"}}
+
+ :lenses
+ [{:name "Mega Man"
+   :doc "Energy (28 is full), lives, tanks, and which weapon he's using. To fill his energy, set energy-byte to 156."
+   :fields
+   [[:energy [:part 0x00A2 0 5]]
+    [:energy-byte [:u8 0x00A2]]
+    [:lives [:bcd 0x00AE 1]]
+    [:energy-tanks [:u8 0x00AF]]
+    [:weapon [:enum 0x00A0 :weapons]]
+    [:x-in-stage [:split 0x0360 0x0380]]
+    [:y [:u8 0x03C0]]
+    ;; in 256ths of a pixel. The two halves are in different tables, so it can't be
+    ;; one :u8.8 field
+    [:x-speed [:adjust {:divide 256} [:split 0x0400 0x0420]]]]}
+
+  {:name "Weapons"
+   :doc "Every weapon and its energy. Set one to 156 to give it to him, full."
+   :fields
+   [[:weapons [:table {:slots [1 11]
+                       :columns [[:weapon [:enum [:slot] :weapons]]
+                                 [:has-it [:bit 0x00A2 7]]
+                                 [:energy [:part 0x00A2 0 5]]]}]]
+    [:gemini-laser [:u8 0x00A3]]
+    [:needle-cannon [:u8 0x00A4]]
+    [:hard-knuckle [:u8 0x00A5]]
+    [:magnet-missile [:u8 0x00A6]]
+    [:top-spin [:u8 0x00A7]]
+    [:search-snake [:u8 0x00A8]]
+    [:rush-coil [:u8 0x00A9]]
+    [:spark-shock [:u8 0x00AA]]
+    [:rush-marine [:u8 0x00AB]]
+    [:shadow-blade [:u8 0x00AC]]
+    [:rush-jet [:u8 0x00AD]]]}
+
+  {:name "Stage"
+   :doc "Which stage this is."
+   :fields
+   [[:stage [:enum 0x0022 :stages]]
+    ;; the eight robot masters fought again in Wily's castle 4
+    [:beaten-again [:bits 0x006E {:needle 0 :magnet 1 :gemini 2 :hard 3 :top 4 :snake 5 :spark 6 :shadow 7}]]
+    [:screen [:u8 0x00F9]]]}
+
+  {:name "Objects"
+   :doc "The 31 slots after Mega Man's, for shots, enemies and items."
+   :fields
+   [[:objects [:table {:slots [1 31]   ; slot 0 is Mega Man
+                       :in-use [:bit 0x0300 7]
+                       :columns [[:slot [:slot]]
+                                 [:type [:u8 0x0320]]
+                                 [:boss [:bit 0x0300 6]]
+                                 [:x-in-stage [:split 0x0360 0x0380]]
+                                 [:y [:u8 0x03C0]]
+                                 [:energy [:part 0x04E0 0 5]]]}]]]}]}

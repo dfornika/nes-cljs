@@ -1,0 +1,102 @@
+;; Lenses for Ninja Gaiden II: The Dark Sword of Chaos (USA), Tecmo, 1990.
+;;
+;; Addresses from TASVideos' page on the game, and a disassembly with the
+;; same names and notes on some of them:
+;; - https://tasvideos.org/GameResources/NES/NinjaGaiden2
+;; - https://github.com/benolee/ninja-gaiden-ii-disassembly
+;;
+;; Not yet checked against the game running in this emulator.
+;;
+;; Things to know:
+;; - Numbers for the screen (score, time, ninpo) are kept one digit to a
+;;   byte, the last digit first. Ninpo is kept a second time as a plain
+;;   number, which is the one that decides whether you can use a weapon.
+;;   Change that and the screen doesn't follow.
+;; - Of the weapons, the disassembly names the windmill star and the
+;;   invincible fire wheel. The others are worked out from what its code
+;;   does: one goes up, one goes down, one goes straight and is cheapest.
+;; - Everything that moves is in one of 24 slots. Slot 0 is Ryu, 1 and 2 his
+;;   shadows, 8-10 his weapons, 11-23 enemies. Bosses are in 23.
+;; - An enemy's number changes with what it's doing.
+
+{:roms {"951a19474a1d9c2984f3d966fbc41c0f0360105e" "Ninja Gaiden II: The Dark Sword of Chaos (USA)"}
+
+ :tables
+ {:weapons
+  {0 "throwing star" 1 "windmill star" 2 "Art of the Fire Wheel" 3 "fire dragon balls" 4 "invincible fire wheel"}
+
+  ;; An enemy uses several numbers as it goes about its business
+  :enemies
+  {0x04 "gone" 0x05 "gone" 0x10 "grunt" 0x11 "grunt" 0x12 "sprinter" 0x13 "sprinter" 0x14 "bat"
+   0x15 "bat" 0x17 "bird" 0x18 "hopping eye" 0x1A "hopping eye" 0x1B "hopping eye" 0x1C "hopping eye"
+   0x1D "hopping eye" 0x1E "hopping eye" 0x1F "bazooka" 0x20 "bazooka" 0x21 "bazooka" 0x22 "bazooka"
+   0x23 "bazooka shell" 0x25 "blob" 0x26 "blob" 0x27 "blob" 0x28 "blob" 0x29 "blob" 0x2A "blob"
+   0x2B "blob" 0x2C "blob" 0x2D "blob" 0x2E "sprinter" 0x2F "sprinter" 0x30 "hopping eye"
+   0x31 "Basaquer" 0x32 "blob" 0x33 "blob" 0x34 "flame" 0x35 "bomberhead" 0x36 "bomberhead"
+   0x37 "bomberhead" 0x38 "bomberhead" 0x39 "bomberhead" 0x3A "rock thrower" 0x3B "rock thrower"
+   0x3C "rock thrower" 0x3D "rock thrower" 0x3E "bomberhead's disc" 0x3F "shot" 0x40 "blob" 0x41 "blob"
+   0x42 "blob" 0x43 "blob" 0x44 "flame" 0x45 "flame" 0x46 "crawler" 0x48 "wall spider"
+   0x49 "wall spider" 0x4A "wall spider" 0x4B "wall spider" 0x4C "wall spider" 0x4D "wall spider"
+   0x4E "wall spider" 0x4F "rock" 0x50 "rock" 0x5B "pumpkin head" 0x5C "pumpkin head"
+   0x5D "pumpkin head" 0x5E "pumpkin head's shot" 0x5F "Malth" 0x60 "Malth" 0x61 "Malth" 0x62 "Malth"
+   0x63 "Malth's lightning" 0x64 "Malth's lightning" 0x6A "Basaquer" 0x6B "Basaquer" 0x6C "Basaquer"
+   0x6E "Basaquer's shot" 0x6F "pumpkin head" 0x70 "pumpkin head" 0x71 "rolling man" 0x72 "rolling man"
+   0x73 "rolling man" 0x74 "rolling man" 0x75 "trampoline ninja" 0x76 "trampoline ninja"
+   0x77 "trampoline ninja" 0x78 "Dando the Cursed" 0x7B "bat" 0x7D "sprinter" 0x7E "grunt"
+   0x7F "hopping eye" 0x80 "crawler" 0x82 "hopping eye" 0x83 "hopping eye" 0x84 "Dando the Cursed"
+   0x85 "Dando the Cursed" 0x86 "Dando the Cursed" 0x87 "Dando the Cursed" 0x88 "Baron Spider"
+   0x89 "Baron Spider" 0x8A "Baron Spider" 0x8B "Baron Spider" 0x8D "Baron Spider's spider"
+   0x8E "Baron Spider" 0x90 "Baron Spider" 0x91 "Baron Spider" 0x93 "Baron Spider" 0x94 "Baron Spider"
+   0x95 "Funky Dynamite" 0x96 "Funky Dynamite" 0x97 "Funky Dynamite" 0x98 "Funky Dynamite"
+   0x99 "Funky Dynamite" 0xC3 "Funky Dynamite"}}
+
+ :lenses
+ [{:name "Ryu"
+   :doc "Health (16 is full), lives, ninpo, weapon, and his shadows: tick them to have two."
+   :fields
+   [[:health [:u8 0x0080]]
+    [:lives [:u8 0x00A5]]
+    [:ninpo [:u8 0x00AE]]
+    [:ninpo-can-be [:u8 0x00AF]]
+    [:weapon [:enum 0x007D :weapons]]
+    [:shadows [:bits 0x0048 {:first 1 :second 2}]]
+    [:x-on-screen [:u8 0x0550]]
+    [:y [:u8 0x0580]]
+    [:x-speed [:s8 0x05B0]]
+    [:y-speed [:s8 0x05E0]]
+    [:facing-left [:bits 0x04F0 {:left 6}]]
+    [:doing [:bits 0x0520 {:in-the-air 6 :wall-jump 5 :jump 4 :sword 2 :crouching 1 :weapon 0}]]
+    [:hurt-timer [:u8 0x0068]]]}
+
+  {:name "Game"
+   :doc "Stage, score, time, and the enemy's health bar."
+   :fields
+   [[:stage [:group [[:act [:part 0x009B 3 4]] [:part [:part 0x009B 0 3]]]]]   ; 7-2 is act 7, part 2
+    [:level-number [:u8 0x007E]]
+    [:score [:digits-le 0x00A1 4]]
+    [:time [:digits-le 0x00AB 3]]
+    [:ninpo-on-screen [:digits-le 0x00A8 3]]
+    [:enemy-health-bar [:u8 0x0081]]
+    [:boss-fight [:bits 0x004D {:on 4}]]
+    [:wind-timer [:u8 0x0042]]
+    [:level-screens [:u8 0x007F]]
+    [:scrolled-to [:u16 0x003A]]
+    [:paused [:bits 0x0052 {:paused 7}]]
+    [:buttons-held [:bits 0x0012 {:right 0 :left 1 :down 2 :up 3 :start 4 :select 5 :b 6 :a 7}]]
+    [:frame-counter [:u8 0x00C1]]]}
+
+  {:name "Enemies"
+   :doc "The thirteen slots for enemies and what they throw."
+   :fields
+   [[:enemies [:table {:slots [11 23]
+                       :in-use [:slot-bit 0x0048]
+                       :columns [[:slot [:slot]]
+                                 [:type [:enum 0x04D8 :enemies]]
+                                 [:x [:u8 0x0550]]
+                                 [:y [:u8 0x0580]]
+                                 [:health [:u8 0x05F8]]
+                                 [:touch-damage [:u8 0x0670]]
+                                 [:boss [:bit 0x0520 5]]
+                                 [:shot [:bit 0x0520 4]]]}]]
+    [:boss-health [:u8 0x060F]]
+    [:health [:array 0x0603 13 :u8]]]}]}

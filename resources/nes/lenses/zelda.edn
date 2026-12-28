@@ -1,0 +1,299 @@
+;; Lenses for The Legend of Zelda (USA), Nintendo, 1987.
+;;
+;; From the Data Crystal wiki (content under the GNU Free Documentation
+;; License 1.2):
+;; - RAM map: https://datacrystal.tcrf.net/wiki/The_Legend_of_Zelda/RAM_map
+;; - ROM map: https://datacrystal.tcrf.net/wiki/The_Legend_of_Zelda/ROM_map
+;;   (its offsets don't count the 16-byte iNES header; the ones here do,
+;;   so they're 0x10 more)
+;; - Item codes: https://datacrystal.tcrf.net/wiki/The_Legend_of_Zelda/Item_codes
+;; - Text table: https://datacrystal.tcrf.net/wiki/The_Legend_of_Zelda/TBL
+;;
+;; Checked against the game running in this emulator: Link's position,
+;; direction, hearts, the map location (77 on the first screen), game mode,
+;; enemy slots (four enemies on the screen west of the start) and the
+;; save file name ('ABC' registered was 0A 0B 0C). Every ROM default the
+;; ROM map lists that's used here matched this ROM (24 values, plus the
+;; warp whistle screens, shop items and prices, and the second quest name).
+;;
+;; Found here, not on the wiki:
+;; - The buttons held right now are at $00FA; $00F8 stayed 0 while
+;;   holding buttons.
+;; - Game mode ($0012) $10 while walking into a cave, $0B inside one.
+;; - The cave text pointer table (ROM 0x4010) holds CPU addresses in the
+;;   $8000 bank, so text at $804C is at file offset 0x405C.
+;;
+;; Cave text: each letter is in the low 6 bits of a byte; the top two bits
+;; say where the next letter goes: $80 the second line, $40 the third,
+;; $C0 the end. The text table below spells those as | / and ⏹ after a
+;; letter, so the text can be read and edited here. Keep the ⏹ at the end
+;; when editing, or the game will carry on into the next message.
+
+{:roms {"be2f5dc8c5ba8ec1a344a71f9fb204750af24fe7" "The Legend of Zelda (USA) (Rev 1)"
+         "a12d74c73a0481599a5d832361d168f4737bbcf6" "The Legend of Zelda (USA)"}
+
+ :tables
+ {;; The game's font: the same byte for a letter in text and its tile on
+  ;; screen. (Data Crystal writes letters in lowercase; the game only has
+  ;; capitals.)
+  :letters
+  [:runs {0x00 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" 0x24 "  " 0x28 ",!'&.\"?-"}]
+
+  ;; The letters plus the pieces of the title story's wreath
+  :screen-letters
+  [:runs {0x00 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" 0x24 "  " 0x28 ",!'&.\"?-"
+          0xE2 "()" 0xE4 "<>#" 0xF8 "\""}]
+
+  ;; Cave text: a letter in the low 6 bits, and where the next one goes in
+  ;; the top 2 (see above)
+  :cave-letters
+  {0x00 "0" 0x01 "1" 0x02 "2" 0x03 "3" 0x04 "4" 0x05 "5" 0x06 "6" 0x07 "7" 0x08 "8" 0x09 "9"
+   0x0A "A" 0x0B "B" 0x0C "C" 0x0D "D" 0x0E "E" 0x0F "F" 0x10 "G" 0x11 "H" 0x12 "I" 0x13 "J"
+   0x14 "K" 0x15 "L" 0x16 "M" 0x17 "N" 0x18 "O" 0x19 "P" 0x1A "Q" 0x1B "R" 0x1C "S" 0x1D "T"
+   0x1E "U" 0x1F "V" 0x20 "W" 0x21 "X" 0x22 "Y" 0x23 "Z" 0x24 " " 0x25 " " 0x28 "," 0x29 "!"
+   0x2A "'" 0x2B "&" 0x2C "." 0x2D "\"" 0x2E "?" 0x2F "-"
+   0x40 "0/" 0x41 "1/" 0x42 "2/" 0x43 "3/" 0x44 "4/" 0x45 "5/" 0x46 "6/" 0x47 "7/" 0x48 "8/" 0x49 "9/"
+   0x4A "A/" 0x4B "B/" 0x4C "C/" 0x4D "D/" 0x4E "E/" 0x4F "F/" 0x50 "G/" 0x51 "H/" 0x52 "I/" 0x53 "J/"
+   0x54 "K/" 0x55 "L/" 0x56 "M/" 0x57 "N/" 0x58 "O/" 0x59 "P/" 0x5A "Q/" 0x5B "R/" 0x5C "S/" 0x5D "T/"
+   0x5E "U/" 0x5F "V/" 0x60 "W/" 0x61 "X/" 0x62 "Y/" 0x63 "Z/" 0x64 " /" 0x65 " /" 0x68 ",/" 0x69 "!/"
+   0x6A "'/" 0x6B "&/" 0x6C "./" 0x6D "\"/" 0x6E "?/" 0x6F "-/"
+   0x80 "0|" 0x81 "1|" 0x82 "2|" 0x83 "3|" 0x84 "4|" 0x85 "5|" 0x86 "6|" 0x87 "7|" 0x88 "8|" 0x89 "9|"
+   0x8A "A|" 0x8B "B|" 0x8C "C|" 0x8D "D|" 0x8E "E|" 0x8F "F|" 0x90 "G|" 0x91 "H|" 0x92 "I|" 0x93 "J|"
+   0x94 "K|" 0x95 "L|" 0x96 "M|" 0x97 "N|" 0x98 "O|" 0x99 "P|" 0x9A "Q|" 0x9B "R|" 0x9C "S|" 0x9D "T|"
+   0x9E "U|" 0x9F "V|" 0xA0 "W|" 0xA1 "X|" 0xA2 "Y|" 0xA3 "Z|" 0xA4 " |" 0xA5 " |" 0xA8 ",|" 0xA9 "!|"
+   0xAA "'|" 0xAB "&|" 0xAC ".|" 0xAD "\"|" 0xAE "?|" 0xAF "-|"
+   0xC0 "0⏹" 0xC1 "1⏹" 0xC2 "2⏹" 0xC3 "3⏹" 0xC4 "4⏹" 0xC5 "5⏹" 0xC6 "6⏹" 0xC7 "7⏹" 0xC8 "8⏹" 0xC9 "9⏹"
+   0xCA "A⏹" 0xCB "B⏹" 0xCC "C⏹" 0xCD "D⏹" 0xCE "E⏹" 0xCF "F⏹" 0xD0 "G⏹" 0xD1 "H⏹" 0xD2 "I⏹" 0xD3 "J⏹"
+   0xD4 "K⏹" 0xD5 "L⏹" 0xD6 "M⏹" 0xD7 "N⏹" 0xD8 "O⏹" 0xD9 "P⏹" 0xDA "Q⏹" 0xDB "R⏹" 0xDC "S⏹" 0xDD "T⏹"
+   0xDE "U⏹" 0xDF "V⏹" 0xE0 "W⏹" 0xE1 "X⏹" 0xE2 "Y⏹" 0xE3 "Z⏹" 0xE4 " ⏹" 0xE5 " ⏹" 0xE8 ",⏹" 0xE9 "!⏹"
+   0xEA "'⏹" 0xEB "&⏹" 0xEC ".⏹" 0xED "\"⏹" 0xEE "?⏹" 0xEF "-⏹"}
+
+  ;; Item codes, as used by shops, caves and the ROM's item tables
+  :items
+  {0x00 "bombs" 0x01 "wooden sword" 0x02 "white sword" 0x03 "magical sword" 0x04 "bait"
+   0x05 "recorder" 0x06 "blue candle" 0x07 "red candle" 0x08 "arrow" 0x09 "silver arrow"
+   0x0A "bow" 0x0B "magical key" 0x0C "raft" 0x0D "stepladder" 0x0E "Ganon's triforce"
+   0x0F "5 rupees" 0x10 "magical rod" 0x11 "book of magic" 0x12 "blue ring" 0x13 "red ring"
+   0x14 "power bracelet" 0x15 "letter" 0x16 "compass" 0x17 "map" 0x18 "rupee" 0x19 "key"
+   0x1A "heart container" 0x1B "triforce piece" 0x1C "magical shield" 0x1D "boomerang"
+   0x1E "magical boomerang" 0x1F "blue potion" 0x20 "red potion" 0x21 "clock"
+   0x22 "heart" 0x23 "fairy" 0x3F "nothing"}
+
+  ;; Diagonals are the sum of two
+  :directions
+  {0 "–" 1 "east" 2 "west" 4 "south" 5 "south-east" 6 "south-west" 8 "north" 9 "north-east" 10 "north-west"}}
+
+ :text-tables
+ [{:name "Letters" :table :screen-letters :only ["be2f5dc8c5ba8ec1a344a71f9fb204750af24fe7"]}]
+
+ :lenses
+ [{:name "Link"
+   :doc "Hearts, money, where Link is and which way he's facing."
+   :fields
+   [;; the containers less one are in one half of the byte, and the full hearts
+    ;; before the last in the other. How full the last one is, is a byte of its own
+    [:hearts [:group [[:containers [:adjust {:plus 1} [:part 0x066F 4 4]]]
+                      [:filled [:sum [[:part 0x066F 0 4] [:adjust {:divide 255} [:u8 0x0670]]]]]]]]
+    [:rupees [:u8 0x066D]]
+    [:keys [:u8 0x066E]]
+    [:bombs [:u8 0x0658]]
+    [:bomb-bag [:u8 0x067C]]
+    [:sword [:enum 0x0657 {0 "none" 1 "wooden sword" 2 "white sword" 3 "magical sword"}]]
+    [:x [:u8 0x0070]]
+    [:y [:u8 0x0084]]
+    [:facing [:enum 0x0098 :directions]]
+    ;; the overworld is 16 × 8 screens
+    [:screen [:group [[:column [:part 0x00EB 0 4]] [:row [:part 0x00EB 4 4]] [:id [:u8 0x00EB]]]]]
+    [:level [:enum 0x0010 {0 "overworld"}]]
+    [:invincible-for [:u8 0x04F0]]
+    [:sword-disabled [:bool 0x052E]]
+    [:kills-without-a-hit [:u8 0x0050]]
+    [:heart-byte [:u8 0x066F]]
+    [:part-heart [:u8 0x0670]]]}
+
+  {:name "Inventory"
+   :doc "Everything Link has collected. Tick a box to give him something."
+   :fields
+   [[:sword [:enum 0x0657 {0 "none" 1 "wooden sword" 2 "white sword" 3 "magical sword"}]]
+    [:arrows [:enum 0x0659 {0 "none" 1 "arrows" 2 "silver arrows"}]]
+    [:bow [:bool 0x065A]]
+    [:candle [:enum 0x065B {0 "none" 1 "blue" 2 "red"}]]
+    [:recorder [:bool 0x065C]]
+    [:bait [:bool 0x065D]]
+    [:potion [:enum 0x065E {0 "none" 1 "blue (1 use)" 2 "red (2 uses)"}]]
+    [:magical-rod [:bool 0x065F]]
+    [:raft [:bool 0x0660]]
+    [:book-of-magic [:bool 0x0661]]
+    [:ring [:enum 0x0662 {0 "none" 1 "blue" 2 "red"}]]
+    [:stepladder [:bool 0x0663]]
+    [:magical-key [:bool 0x0664]]
+    [:power-bracelet [:bool 0x0665]]
+    [:letter [:enum 0x0666 {0 "no" 1 "yes" 2 "shown to the old woman"}]]
+    [:boomerang [:bool 0x0674]]
+    [:magical-boomerang [:bool 0x0675]]
+    [:magical-shield [:bool 0x0676]]
+    [:clock [:bool 0x066C]]
+    [:triforce [:bits 0x0671 {:level-1 0 :level-2 1 :level-3 2 :level-4 3 :level-5 4 :level-6 5 :level-7 6 :level-8 7}]]
+    [:compasses [:bits 0x0667 {:level-1 0 :level-2 1 :level-3 2 :level-4 3 :level-5 4 :level-6 5 :level-7 6 :level-8 7}]]
+    [:maps [:bits 0x0668 {:level-1 0 :level-2 1 :level-3 2 :level-4 3 :level-5 4 :level-6 5 :level-7 6 :level-8 7}]]
+    [:level-9-compass [:bool 0x0669]]
+    [:level-9-map [:bool 0x066A]]]}
+
+  {:name "Screen"
+   :doc "This screen: the enemies on it, and its text."
+   :fields
+   [[:game-mode [:enum 0x0012 {0 "title / changing" 1 "file select" 4 "finishing scroll"
+                               5 "playing" 6 "getting ready to scroll" 7 "scrolling"
+                               0x0E "registering a name" 0x0F "elimination mode"
+                               ;; found here
+                               0x10 "going into a cave" 0x0B "in a cave"}]]
+    [:screen [:group [[:column [:part 0x00EB 0 4]] [:row [:part 0x00EB 4 4]] [:id [:u8 0x00EB]]]]]
+    [:enemies [:table {:slots [1 6]   ; slot 0 is Link
+                       :in-use [:u8 0x034F]
+                       :columns [[:slot [:slot]]
+                                 [:type [:u8 0x034F]]
+                                 [:x [:u8 0x0070]]
+                                 [:y [:u8 0x0084]]
+                                 [:facing [:enum 0x0098 :directions]]
+                                 [:invincible-for [:u8 0x04F0]]]}]]
+    [:killed-here [:u8 0x0627]]
+    [:paused [:bool 0x00E0]]
+    [:recently-visited [:array 0x0621 5 :u8]]
+    [:buttons-held [:bits 0x00FA {:right 0 :left 1 :down 2 :up 3 :start 4 :select 5 :b 6 :a 7}]]
+    [:frame-counter [:u8 0x0015]]
+    [:text-on-screen [:screen-text :screen-letters]]]}
+
+  {:name "Save files"
+   :doc "The three save files as the file select screen shows them. Names use the game's font."
+   :fields
+   [[:file-1-name [:text 0x0638 8 :letters]]
+    [:file-1-quest [:enum 0x062D {0 "first" 1 "second"}]]
+    [:file-1-deaths [:u8 0x0630]]
+    [:file-2-name [:text 0x0640 8 :letters]]
+    [:file-2-quest [:enum 0x062E {0 "first" 1 "second"}]]
+    [:file-2-deaths [:u8 0x0631]]
+    [:file-3-name [:text 0x0648 8 :letters]]
+    [:file-3-quest [:enum 0x062F {0 "first" 1 "second"}]]
+    [:file-3-deaths [:u8 0x0632]]]}
+
+  {:name "Weapon power"
+   :doc "Damage each weapon does, from the cartridge (16 = one heart's worth on a basic enemy). Change one and the game changes."
+   :only ["be2f5dc8c5ba8ec1a344a71f9fb204750af24fe7"]
+   :fields
+   [[:wooden-sword [:rom [:u8 0x075A6]]]
+    [:white-sword [:rom [:u8 0x075A7]]]
+    [:magical-sword [:rom [:u8 0x075A8]]]
+    [:wooden-sword-beam [:rom [:u8 0x07549]]]
+    [:white-sword-beam [:rom [:u8 0x07543]]]
+    [:magical-sword-beam [:rom [:u8 0x0753A]]]
+    [:magical-rod [:rom [:u8 0x075ED]]]
+    [:magical-rod-beam [:rom [:u8 0x07531]]]
+    [:arrow [:rom [:u8 0x075F9]]]
+    [:bomb [:rom [:u8 0x0757A]]]
+    [:flame [:rom [:u8 0x07563]]]
+    [:boomerang [:rom [:u8 0x0748F]]]]}
+
+  {:name "Shops"
+   :doc "What the shops sell and the prices, from the cartridge. Edit a price and go shopping."
+   :only ["be2f5dc8c5ba8ec1a344a71f9fb204750af24fe7"]
+   :fields
+   [;; an item's code is the low 6 bits of its byte (the top 2 are flags), and $3F is
+    ;; nothing. The prices are here again below, to edit
+    [:potion-shop [:rom [:table {:slots 3
+                                 :in-use [:part 0x1862E 0 6]
+                                 :empty #{0x3F}
+                                 :columns [[:item [:enum [:part 0x1862E 0 6] :items]]
+                                           [:price [:u8 0x1866A]]]}]]]
+    [:shop-A [:rom [:table {:slots 3
+                            :in-use [:part 0x18637 0 6]
+                            :empty #{0x3F}
+                            :columns [[:item [:enum [:part 0x18637 0 6] :items]]
+                                      [:price [:u8 0x18673]]]}]]]
+    [:shop-B [:rom [:table {:slots 3
+                            :in-use [:part 0x1863A 0 6]
+                            :empty #{0x3F}
+                            :columns [[:item [:enum [:part 0x1863A 0 6] :items]]
+                                      [:price [:u8 0x18676]]]}]]]
+    [:shop-C [:rom [:table {:slots 3
+                            :in-use [:part 0x1863D 0 6]
+                            :empty #{0x3F}
+                            :columns [[:item [:enum [:part 0x1863D 0 6] :items]]
+                                      [:price [:u8 0x18679]]]}]]]
+    [:shop-D [:rom [:table {:slots 3
+                            :in-use [:part 0x18640 0 6]
+                            :empty #{0x3F}
+                            :columns [[:item [:enum [:part 0x18640 0 6] :items]]
+                                      [:price [:u8 0x1867C]]]}]]]
+    [:potion-shop-prices [:rom [:array 0x1866A 3 :u8]]]
+    [:shop-A-prices [:rom [:array 0x18673 3 :u8]]]
+    [:shop-B-prices [:rom [:array 0x18676 3 :u8]]]
+    [:shop-C-prices [:rom [:array 0x18679 3 :u8]]]
+    [:shop-D-prices [:rom [:array 0x1867C 3 :u8]]]
+    [:moblin-gift-1 [:rom [:u8 0x18680]]]
+    [:moblin-gift-2 [:rom [:u8 0x18683]]]
+    [:moblin-gift-3 [:rom [:u8 0x18686]]]]}
+
+  {:name "World"
+   :doc "Where things are, from the cartridge: change the starting screen, or the name that skips to the second quest."
+   :only ["be2f5dc8c5ba8ec1a344a71f9fb204750af24fe7"]
+   :fields
+   [[:starting-screen [:rom [:u8 0x1933F]]]
+    [:starting-y [:rom [:u8 0x19338]]]
+    [:warp-whistle-screens [:rom [:array 0x06020 8 :u8]]]
+    [:take-any-road-screens [:rom [:array 0x19344 4 :u8]]]
+    [:raft-screen-1 [:rom [:u8 0x14954]]]
+    [:raft-screen-2 [:rom [:u8 0x14958]]]
+    [:statue-item [:rom [:enum 0x10D05 :items]]]
+    [:tunic-colors [:rom [:struct 0x0A297 [:green :u8 :blue :u8 :red :u8]]]]
+    [:second-quest-name [:rom [:text 0x09EFB 5 :letters]]]]}
+
+  {:name "Cave text"
+   :doc "What the old men and women say, from the cartridge. | and / start the second and third lines; ⏹ ends it (keep it!)."
+   :only ["be2f5dc8c5ba8ec1a344a71f9fb204750af24fe7"]
+   :fields
+   [[:its-dangerous-to [:rom [:text 0x0405C 43 :cave-letters]]]
+    [:master-using-it [:rom [:text 0x04087 42 :cave-letters]]]
+    [:take-any-road [:rom [:text 0x040B1 24 :cave-letters]]]
+    [:secret-is-in [:rom [:text 0x040C9 42 :cave-letters]]]
+    [:lets-play-money [:rom [:text 0x040F3 34 :cave-letters]]]
+    [:pay-me-for [:rom [:text 0x04115 40 :cave-letters]]]
+    [:show-this-to [:rom [:text 0x0413D 37 :cave-letters]]]
+    [:meet-the-old [:rom [:text 0x04162 39 :cave-letters]]]
+    [:buy-medicine-before [:rom [:text 0x04189 30 :cave-letters]]]
+    [:pay-me-and [:rom [:text 0x041A7 23 :cave-letters]]]
+    [:this-aint-enough [:rom [:text 0x041BE 36 :cave-letters]]]
+    [:go-up-up [:rom [:text 0x041E2 38 :cave-letters]]]
+    [:go-north-west [:rom [:text 0x04208 52 :cave-letters]]]
+    [:boy-youre-rich [:rom [:text 0x0423C 21 :cave-letters]]]
+    [:buy-somethin-will [:rom [:text 0x04251 23 :cave-letters]]]
+    [:boy-this-is [:rom [:text 0x04268 37 :cave-letters]]]
+    [:take-any-one [:rom [:text 0x0428D 23 :cave-letters]]]
+    [:its-a-secret [:rom [:text 0x042A4 36 :cave-letters]]]
+    [:grumble-grumble [:rom [:text 0x042C8 21 :cave-letters]]]
+    [:eastmost-penninsula-is [:rom [:text 0x042DD 40 :cave-letters]]]
+    [:dodongo-dislikes-smoke [:rom [:text 0x04305 24 :cave-letters]]]
+    [:did-you-get [:rom [:text 0x0431D 64 :cave-letters]]]
+    [:walk-into-the [:rom [:text 0x0435D 35 :cave-letters]]]
+    [:secret-power-is [:rom [:text 0x04380 44 :cave-letters]]]
+    [:digdogger-hates-certain [:rom [:text 0x043AC 42 :cave-letters]]]
+    [:i-bet-youd [:rom [:text 0x043D6 42 :cave-letters]]]
+    [:if-you-go [:rom [:text 0x04400 44 :cave-letters]]]
+    [:leave-your-life [:rom [:text 0x0442C 35 :cave-letters]]]
+    [:there-are-secrets [:rom [:text 0x0444F 46 :cave-letters]]]
+    [:aim-at-the [:rom [:text 0x0447D 35 :cave-letters]]]
+    [:south-of-arrow [:rom [:text 0x044A0 40 :cave-letters]]]
+    [:theres-a-secret [:rom [:text 0x044C8 43 :cave-letters]]]
+    [:spectacle-rock-is [:rom [:text 0x044F3 43 :cave-letters]]]
+    [:10th-enemy-has [:rom [:text 0x0451E 24 :cave-letters]]]
+    [:ones-who-does [:rom [:text 0x04536 45 :cave-letters]]]
+    [:patra-has-the [:rom [:text 0x04563 21 :cave-letters]]]
+    [:go-to-the [:rom [:text 0x04578 22 :cave-letters]]]
+    [:eyes-of-skull [:rom [:text 0x0458E 36 :cave-letters]]]]}
+
+  {:name "Ending text"
+   :doc "The ending's messages, from the cartridge."
+   :only ["be2f5dc8c5ba8ec1a344a71f9fb204750af24fe7"]
+   :fields
+   [[:thanks [:rom [:text 0x0A969 38 :cave-letters]]]
+    ;; plain letters, ended by $FF (left out here, so editing keeps it)
+    [:the-end [:rom [:text 0x0AB17 52 :letters]]]]}]}
