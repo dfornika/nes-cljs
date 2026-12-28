@@ -15,6 +15,7 @@
             [nes.ui.instructions :refer [instructions-view]]
             [nes.ui.drawer :refer [drawer]]
             [nes.ui.overlay :as overlay-view]
+            [nes.ui.rewind.immune :as immune-view]
             [nes.ui.splitter :as splitter :refer [splitter]]
             [nes.app.input :as input]
             [nes.app.sound :as sound]
@@ -216,6 +217,7 @@
                           (loading/load-files! (array-seq (js/Array.from (.. e -dataTransfer -files)))))}
          [screen/canvas {:fill? true}]
          [overlay-view/layer]
+         [immune-view/layer]
          [time-notice]
          (when (contains? #{nil :empty} status)
            [:div {:style {:position "absolute" :inset 0
@@ -491,6 +493,7 @@
         [:div {:class "console-buttons"}
          [controls]
          [why-no-rewind]
+         [immune-view/chooser]
          [sound-and-speed]
          [overlay-view/chooser]]
         (when slow

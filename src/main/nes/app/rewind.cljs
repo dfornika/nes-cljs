@@ -23,6 +23,15 @@
   state restored) running it again wouldn't show the same thing, so the state
   after that does keep its picture (`jumped!`).
 
+  ## What doesn't go back
+
+  `move!` can be told to keep some of the game's memory as it is now
+  (nes.app.rewind.immune says which): it's put back after the rest has moved. The
+  history isn't changed by that until the game plays on, and then only the
+  moment it plays on from. To see it on the screen takes one more frame of
+  running: a game works out in one frame the sprites that the PPU draws in
+  the next.
+
   ## What's pressed
 
   `press!` and `squeeze!` say which rewind controls are being used, and
@@ -40,6 +49,9 @@
 (defonce ^:private history (atom #js []))
 ;; Where we are in it, or nil when the game is past the end, playing on
 (defonce ^:private position (atom nil))
+;; The state the console was put in there, if that isn't the one in the
+;; history, as something was kept from the present
+(defonce ^:private landed (atom nil))
 (defonce ^:private viewer (atom nil))
 (defonce ^:private jumped? (atom false))
 
@@ -56,6 +68,7 @@
   []
   (reset! history #js [])
   (reset! position nil)
+  (reset! landed nil)
   (reset! viewer nil)
   (reset! jumped? false)
   (reset! status nil))
@@ -84,6 +97,8 @@
       (when-let [at @position]
         ;; it played on from here, so what used to come next won't
         (set! (.-length h) (inc at))
+        (when-let [state @landed] (aset h at state))
+        (reset! landed nil)
         (reset! position nil)
         (reset! viewer nil))
       (let [before (when (pos? (.-length h)) (aget h (dec (.-length h))))
@@ -98,19 +113,36 @@
   [^js h]
   (if (and (pos? (.-length h)) (nil? (:picture (aget h 0)))) 1 0))
 
+(defn- leading-to
+  "The states to run through to draw the picture at `i` of `h`: the one
+  before, and the one before that if we're `keeping?` something."
+  [^js h i keeping?]
+  (let [state (aget h i)]
+    (if (:picture state)
+      [state]
+      (let [before (aget h (dec i))]
+        (if (and keeping? (> i 1) (not (:picture before)))
+          [(aget h (- i 2)) before state]
+          [before state])))))
+
 (defn move!
   "Move `n` frames, forward or (if negative) back, as far as there are any,
-  and show the picture there with `show!` (called with its pixels). Returns
-  true if that's somewhere else."
-  [e n show!]
+  and show the picture there with `show!` (called with its pixels). `kept`,
+  [[address value] ...], is what to put in the console's memory there: what
+  isn't to go back. Returns true if that's somewhere else."
+  [e n show! kept]
   (let [^js h @history
         at (when (available? e) (now-at e h))
         to (when at (-> (+ at n) (min (dec (.-length h))) (max (first-shown h))))]
     (when (and to (< -1 to (.-length h)) (if (neg? n) (< to at) (> to at)))
       (let [state (aget h to)
             v (or @viewer (reset! viewer (emu/fork e)))]
-        (show! (emu/replay! v (when-not (:picture state) (aget h (dec to))) state))
+        (show! (emu/replay! v (leading-to h to (seq kept)) kept))
         (emu/restore-state! e (dissoc state :picture))
+        (doseq [[addr value] kept] (emu/cpu-poke! e addr value))
+        (reset! landed (when (seq kept)
+                         (assoc (emu/save-state e {:since state :picture? false})
+                                :picture (:picture state))))
         (reset! position to)
         true))))
 

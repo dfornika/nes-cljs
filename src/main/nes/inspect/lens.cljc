@@ -244,7 +244,9 @@
 ;;                            ; or its file name, or :any for every game
 ;;    :name   "Board"         ; unique for that game
 ;;    :doc    "What it shows" ; optional
-;;    :fields {...}}          ; the lens itself: field name -> spec
+;;    :fields {...}           ; the lens itself: field name -> spec
+;;    :objects {...}}         ; optional: where the game keeps the things that
+;;                            ; move about (see nes.inspect.objects)
 ;;
 ;; The SHA-1 is of the ROM without its 16-byte header, the same as ROM
 ;; databases like No-Intro list, so it doesn't matter what the file is
@@ -361,7 +363,7 @@
   registered by file name and the ROM's `sha1` is given, it's written with
   the hash instead, so it'll work whatever the file is called."
   ([entry] (source entry nil))
-  ([{:keys [rom name doc fields]} sha1]
+  ([{:keys [rom name doc fields objects]} sha1]
    (let [by-hash? (and sha1 (string? rom) (not= rom sha1))]
      (str "(lens/register!\n"
           " {:rom " (pr-str (if by-hash? sha1 rom))
@@ -372,4 +374,6 @@
           (apply str (interpose "\n   "
                                 (for [[k spec] fields]
                                   (str "[" (pr-str k) " " (hex-addresses (spec-source spec)) "]"))))
-          "]})"))))
+          "]"
+          (when objects (str "\n  :objects " (pr-str objects)))
+          "})"))))
