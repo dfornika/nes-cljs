@@ -169,9 +169,9 @@
       (when (and (:picture saved) (>= (ppu/line (ppu-of m)) 240))
         (when-let [f (.-onFrame state)] (f (machine/picture! m (.-out state)))))
       nil))
-  (replay! [this states changes]
+  (replay! [this states before-frame!]
     (let [m (.-m state)]
-      (save-state/replay! m states #(doseq [[addr value] changes] (emu/cpu-poke! this addr value)))
+      (save-state/replay! m states #(before-frame! this %))
       (machine/picture! m (.-out state))))
   (fork [_]
     (let [other (create {:on-frame nil})

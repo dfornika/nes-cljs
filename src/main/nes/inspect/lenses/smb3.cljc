@@ -233,6 +233,7 @@
    :playing [[0x0100 #{0x80 0xA0 0xC0}] [0x070A (set (range 1 16))] [0x0014 #{0}]]
    ;; Where the level's layout is, and its first one's if it's through a pipe
    :level [0x7EB9 0x7EBA 0x0061 0x0062]
+   :clock [0x0015]
    :box [0 0 16 16]
    :boxes [[0x0671 boxes]]
    :bytes [0x0661 0x0671 0x0659                           ; state, type, which of the level's it is

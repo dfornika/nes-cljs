@@ -32,6 +32,12 @@
   running: a game works out in one frame the sprites that the PPU draws in
   the next.
 
+
+  And in that frame, those things have moved: the game has run with them in
+  it. So they can go about their business while the rest goes back, by keeping
+  them as they are after it, not before. (Then moving no frames at all is a
+  move too.)
+
   ## What's pressed
 
   `press!` and `squeeze!` say which rewind controls are being used, and
@@ -109,38 +115,49 @@
         (when (> (.-length h) frames-kept) (.shift h))))))
 
 (defn- first-shown
-  "The oldest state we can show: the very oldest needs a picture of its own."
-  [^js h]
-  (if (and (pos? (.-length h)) (nil? (:picture (aget h 0)))) 1 0))
+  "The oldest state we can show: the very oldest needs a picture of its own. If
+  something's to `stay`, there have to be enough before it to run through."
+  [^js h stay]
+  (cond stay 3
+        (and (pos? (.-length h)) (nil? (:picture (aget h 0)))) 1
+        :else 0))
 
 (defn- leading-to
   "The states to run through to draw the picture at `i` of `h`: the one
-  before, and the one before that if we're `keeping?` something."
-  [^js h i keeping?]
-  (let [state (aget h i)]
-    (if (:picture state)
-      [state]
-      (let [before (aget h (dec i))]
-        (if (and keeping? (> i 1) (not (:picture before)))
-          [(aget h (- i 2)) before state]
-          [before state])))))
+  before, and `more` before that, or as many as can be run through."
+  [^js h i more]
+  (loop [from i]
+    (if (or (zero? from) (> (- i from) more) (:picture (aget h from)))
+      (vec (.slice h from (inc i)))
+      (recur (dec from)))))
 
 (defn move!
   "Move `n` frames, forward or (if negative) back, as far as there are any,
-  and show the picture there with `show!` (called with its pixels). `kept`,
-  [[address value] ...], is what to put in the console's memory there: what
-  isn't to go back. Returns true if that's somewhere else."
-  [e n show! kept]
+  and show the picture there with `show!` (called with its pixels). Returns
+  true if that's somewhere else.
+
+  `stay` (or nil) is about what isn't to go back:
+    :kept           called without arguments, says what to put in the console's
+                    memory there: [[address value] ...]
+    :before-frame!  is called before each frame that's run to draw the picture,
+                    with the console that's doing it and how many have been run.
+                    It puts those things in its memory
+    :frames         how many frames they should go on for meanwhile. If any,
+                    `n` can be 0"
+  [e n show! {:keys [kept before-frame! frames] :as stay}]
   (let [^js h @history
         at (when (available? e) (now-at e h))
-        to (when at (-> (+ at n) (min (dec (.-length h))) (max (first-shown h))))]
-    (when (and to (< -1 to (.-length h)) (if (neg? n) (< to at) (> to at)))
+        to (when at (-> (+ at n) (min (dec (.-length h))) (max (first-shown h stay))))]
+    (when (and to (< -1 to (.-length h)) (cond (neg? n) (< to at)
+                                               (pos? n) (> to at)
+                                               :else (some-> frames pos?)))
       (let [state (aget h to)
             v (or @viewer (reset! viewer (emu/fork e)))]
-        (show! (emu/replay! v (leading-to h to (seq kept)) kept))
+        (show! (emu/replay! v (leading-to h to (if stay (max 1 frames) 0)) (or before-frame! (fn [_ _]))))
         (emu/restore-state! e (dissoc state :picture))
-        (doseq [[addr value] kept] (emu/cpu-poke! e addr value))
-        (reset! landed (when (seq kept)
+        (when stay
+          (doseq [[addr value] (kept)] (emu/cpu-poke! e addr value)))
+        (reset! landed (when stay
                          (assoc (emu/save-state e {:since state :picture? false})
                                 :picture (:picture state))))
         (reset! position to)

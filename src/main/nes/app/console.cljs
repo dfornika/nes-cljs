@@ -236,7 +236,8 @@
   []
   (or (seq (:overlays @db)) @immune/choosing?))
 
-;; While moving: {:last-ts, :part} (:part of a frame still to move), and
+;; While moving: {:last-ts, :part, :onward} (:part of a frame still to move,
+;; and :onward, of one that what's immune has still to carry on for), and
 ;; :let-go, when the controls were
 (defonce ^:private travel (atom nil))
 
@@ -247,19 +248,27 @@
     (refresh-inspectors!)))
 
 (defn- travel!
-  "Move through the frames already played, at `speed` (negative is back)."
-  [ts speed]
+  "Move through the frames already played, at `speed` (negative is back). If
+  it's a `running?` game, what doesn't rewind carries on in the meantime."
+  [ts speed running?]
   (let [e (current/emulator-instance)
-        {:keys [last-ts part]} @travel
+        {:keys [last-ts part onward]} @travel
         part (if last-ts
                (+ part (/ (* speed (- ts last-ts)) frame-ms))
                ;; just pressed: one frame straight away, so a tap is a step
                (if (neg? speed) -1 1))
-        n (js/Math.trunc part)]
+        n (js/Math.trunc part)
+        ;; (one at a time: the picture takes that many anyway, but more would
+        ;; be more work, so if there isn't time, they're slow)
+        onward (min 2 (+ onward (if last-ts (/ (- ts last-ts) frame-ms) 1)))
+        frames (if (and running? (>= onward 1)) 1 0)]
     (when-not last-ts
       (checking/stop! "the game was rewound")
       (audio/clear!))
-    (when (and (not (zero? n)) (rewind/move! e n screen/draw! (immune/keeping)))
+    (when (let [go! #(rewind/move! e % screen/draw! (immune/staying e frames))]
+            (or (and (not (zero? n)) (go! n))
+                ;; staying here (or there's nowhere further), but they aren't
+                (go! 0)))
       (immune/moved! e)
       (reset! recent-steps [])
       ;; whatever stopped it hasn't happened yet
@@ -270,8 +279,10 @@
       (when (>= (- ts @last-inspect) inspect-interval-ms)
         (reset! last-inspect ts)
         (refresh-inspectors!)))
-    (reset! travel {:last-ts ts :part (- part n)})
-    (reset! rewind/status {:speed speed :frames-back (rewind/frames-back)})))
+    (swap! travel assoc :last-ts ts :part (- part n) :onward (- onward frames))
+    (when-not (zero? speed)
+      (swap! travel dissoc :let-go)
+      (reset! rewind/status {:speed speed :frames-back (rewind/frames-back)}))))
 
 (def ^:private turning-round-ms
   "How long a running game waits, once the controls are let go, before it
@@ -310,7 +321,7 @@
     (hurry! false nil)
     (when-let [poll @input-poller] (poll))
     (let [speed (if (rewind/available? (current/emulator-instance)) (rewind/speed ts false) 0)]
-      (if (zero? speed) (stop-travelling!) (travel! ts speed)))
+      (if (zero? speed) (stop-travelling!) (travel! ts speed false)))
     (schedule-paused!)))
 
 ;; Start it whenever the game stops, whatever stopped it
@@ -345,11 +356,11 @@
                (or @travel (neg? held))
                (rewind/available? (current/emulator-instance)))
           (do (hurry! false nil)
-              (travel! ts held)
+              (travel! ts held true)
               (still))
 
           (and (zero? held) (turning-round? ts))
-          (do (swap! travel assoc :last-ts ts)
+          (do (travel! ts 0 true)
               (still))
 
           :else

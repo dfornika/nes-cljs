@@ -210,11 +210,11 @@
   led from the first of `states` to the last, to draw its picture again.
   They're from one frame after another; the buttons in each frame are the
   ones held in the state after it, as they change between frames.
-  `before-frame!` is called before each."
+  `before-frame!` is called before each, with how many have been run."
   [{:keys [^js s] :as m} [from & more] before-frame!]
   (restore! m from)
-  (doseq [after more]
-    (before-frame!)
+  (doseq [[i after] (map-indexed vector more)]
+    (before-frame! i)
     (set! (.-held1 s) (console-value after "held1"))
     (set! (.-held2 s) (console-value after "held2"))
     (machine/frame! m))

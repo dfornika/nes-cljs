@@ -11,7 +11,20 @@
   Or everything can be immune, whatever turns up (`everything?`), so that
   only the player goes back, and the level. Then it's the exceptions that are
   chosen, and followed. An empty slot is kept empty too: that's how what's
-  dead stays dead."
+  dead stays dead.
+
+  ## While the rest goes back
+
+  In a running game they don't stand still: they carry on in the present, a
+  frame at a time, however fast the rest goes back. What a Goomba does next
+  only the game knows, so we ask it. To draw a moment in the past,
+  nes.app.rewind runs the game for a frame or two on a hidden copy of the
+  console. We put the immune things into it as they are (`staying`), keep what
+  becomes of them, and forget the rest. So they stand on the floor that was
+  there then, and the player, going backwards, can squash them.
+
+  Off the screen they do stand still: games clear away what's far off, and
+  the player might be on the way to anywhere."
   (:require [nes.app.state :refer [db]]
             [nes.emulator :as emu]
             [nes.inspect.objects :as objects]
@@ -32,6 +45,10 @@
 ;; showing, and it changes with every frame, so it's not a Reagent atom
 (defonce ^:private world (atom {}))
 
+;; The game's count of frames (:clock, in nes.inspect.objects), which goes on
+;; counting for the immune: [[address value] ...], or nil if nothing's rewinding
+(defonce ^:private clock (atom nil))
+
 ;; Are the objects outlined, to tap? (It can stay on while playing)
 (defonce choosing? (r/atom false))
 
@@ -39,7 +56,8 @@
   "Nothing is immune, and nothing can be tapped."
   []
   (run! #(reset! % false) [everything? choosing?])
-  (run! #(reset! % {}) [chosen exceptions world]))
+  (run! #(reset! % {}) [chosen exceptions world])
+  (reset! clock nil))
 
 (defn- spec [] (objects/objects-for (:rom @db)))
 
@@ -118,6 +136,7 @@
 (defn notice!
   "`e` has just played a frame: see what's become of the ones chosen."
   [e]
+  (reset! clock nil)
   (let [picked (picked)]
     (when (seq @picked)
       (reset! picked (objects/follow (spec) (snapshot/live e) @picked))))
@@ -125,7 +144,7 @@
 
 (defn keeping
   "All there is to know about what's immune, as it is now: [[address value]
-  ...], for nes.app.rewind/move!."
+  ...]."
   []
   (if @everything?
     (into [] cat (vals @world))
@@ -151,8 +170,44 @@
     exceptions))
 
 (defn moved!
-  "`e` has gone to another moment, and what's in `keeping` was put there."
+  "`e` has gone to another moment, and what's `staying` was put there."
   [e]
   (let [picked (picked)]
     (when (seq @picked)
       (swap! picked #((if @everything? went-too put-back) (spec) (snapshot/live e) %)))))
+
+(defn after-a-frame
+  "What `immune`, {:chosen :world}, is after one more frame of the game, which
+  went to `s`. Only those in the slots `moving` have done anything."
+  [spec s moving {:keys [chosen world] :as immune}]
+  (if (objects/playing? spec s)
+    (let [these #(select-keys % moving)]
+      {:chosen (merge (apply dissoc chosen moving) (objects/follow spec s (these chosen)))
+       :world (into world (for [i (keys (these world))] [i (objects/values spec s i)]))})
+    immune))
+
+(defn- ticks [e] (mapv (fn [addr] [addr (emu/cpu-peek e addr)]) (:clock (spec))))
+(defn- put! [e values] (doseq [[addr value] values] (emu/cpu-poke! e addr value)))
+
+(defn staying
+  "What to tell nes.app.rewind/move! to leave out: the things that are immune,
+  which go on for `frames` frames in the meantime (0 to stand still). nil if
+  there aren't any. `e` is where it's going from."
+  [e frames]
+  (when (seq (keeping))
+    (when-not @clock (reset! clock (ticks e)))
+    (let [moving (volatile! nil)]
+      {:frames frames
+       :kept keeping
+       :before-frame!
+       (fn [hidden done]
+         ;; the frame before this one was one of theirs
+         (when (<= 1 done frames)
+           (let [now (after-a-frame (spec) (snapshot/live hidden) @moving {:chosen @chosen :world @world})]
+             (reset! chosen (:chosen now))
+             (reset! world (:world now))
+             (reset! clock (ticks hidden))))
+         (put! hidden (keeping))
+         (when (< done frames)
+           (put! hidden @clock)
+           (vreset! moving (mapv :slot (on-screen hidden)))))})))
