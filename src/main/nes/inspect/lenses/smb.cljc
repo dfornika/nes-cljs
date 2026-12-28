@@ -117,6 +117,14 @@
    [:bowser-hit-points [:u8 0x0483]]
    [:power-up [:enum 0x0039 {0 "mushroom" 1 "fire flower" 2 "star" 3 "1-up mushroom"}]]])
 
+(def ^:private boxes
+  "What each kind of object covers, where it isn't 16 x 24 from its place:
+  measured by putting one of each in the game and looking at its sprites."
+  (merge (zipmap [0x02 0x06 0x08 0x0A 0x0B 0x0C 0x12 0x14 0x2E 0x33] (repeat [0 8 16 16]))    ; short ones
+         (zipmap [0x1B 0x1C 0x1D 0x1E 0x1F] (repeat [0 0 8 8]))    ; a firebar's middle, as the rest goes round
+         (zipmap [0x2B 0x2C] (repeat [0 0 24 8]))                  ; (there's another 128 lower)
+         {0x07 [0 3 16 24] 0x15 [0 0 24 8] 0x16 [-4 -4 16 16] 0x2F [0 0 14 48] 0x30 [0 0 16 16] 0x31 [0 0 16 16]}))
+
 (def objects
   "Where to find the six slots, for nes.inspect.objects. The tables are from
   the disassembly, where most are called Enemy_something. Several mean
@@ -129,7 +137,12 @@
    :y {:low 0x00CF}
    :camera {:x {:low 0x071C :high 0x071A}}
    :playing [0x0772 3]
-   :size [16 24]
+   :level [0x075F 0x074E 0x074F]                     ; the world, and which of its kind the area is
+   :box [0 0 16 24]
+   ;; Long lifts are shorter in castles and in the second quest, which the
+   ;; number of the box they're bumped into with ($049A) tells apart
+   :boxes [[0x0016 boxes]
+           [0x049A {5 [0 0 32 8] 6 [0 0 48 8]}]]
    :bytes [0x000F 0x0016 0x001E                      ; in use, type, state
            0x006E 0x0087 0x0401 0x0058 0x0046        ; across: page, place, fraction, speed, direction
            0x00B6 0x00CF 0x0417 0x00A0 0x0434        ; down: page, place, fraction, speed, gravity

@@ -21,7 +21,12 @@
                                             ; places are in the level, not on the screen
      :playing [0x0772 3]                    ; this byte is this number while a level is
                                             ; being played, not loaded (optional)
-     :size   [16 24]
+     :level  [0x075F 0x074E 0x074F]         ; bytes that together say which level it is, and
+                                            ; don't change while it's played (optional)
+     :box    [0 0 16 24]                    ; what it covers on the screen: how far right
+                                            ; and down of its place, how wide, how tall
+     :boxes  [[0x0016 {6 [0 8 16 16] ...}]] ; tables that say which have other boxes (the
+                                            ; first with an answer counts; optional)
      :bytes  [0x000F 0x0016 ...]}           ; every table: all there is to know about one
 
   Addresses are the first slot's. The next slot's is one more, and so on."
@@ -44,20 +49,26 @@
   [{:keys [in-use]} s i]
   (pos? (snapshot/cpu-byte s (+ in-use i))))
 
+(defn- box-of
+  "What the thing in slot `i` covers, as :box above."
+  [{:keys [box boxes]} s i]
+  (or (some (fn [[addr by-value]] (get by-value (snapshot/cpu-byte s (+ addr i)))) boxes)
+      box))
+
 (defn in-slot
   "What's in slot `i` of `spec` (see above), in snapshot `s`: {:slot :name
   :x :y :w :h}, the place being on the screen (or off the edge of it). nil
   if there's nothing."
-  [{:keys [type x y camera size] :as spec} s i]
+  [{:keys [type x y camera] :as spec} s i]
   (when (in-use? spec s i)
     (let [[type-addr names] type
-          [w h] size
+          [right down w h] (box-of spec s i)
           kind (snapshot/cpu-byte s (+ type-addr i))
           corner (fn [axis] (if-let [at (get camera axis)] (place s at 0) 0))]
       {:slot i
        :name (get names kind (str "object " kind))
-       :x (- (place s x i) (corner :x))
-       :y (- (place s y i) (corner :y))
+       :x (- (+ (place s x i) right) (corner :x))
+       :y (- (+ (place s y i) down) (corner :y))
        :w w :h h})))
 
 (defn on-screen
@@ -94,33 +105,61 @@
 ;; Keeping track of some of them
 ;;
 ;; All the game knows about is slots, so to follow one Goomba takes some care:
-;; it may be squashed, and something else turn up in its slot. Or the level may
-;; be loaded again, which empties every slot. That's not the Goomba's doing, so
-;; it isn't gone, only `:away?`, and `:values` has the last we saw of it.
+;; it may be squashed, and something else turn up in its slot, or take the
+;; slot over while it's still there. Or the level may be loaded again, which
+;; empties every slot. That's not the Goomba's doing, so it isn't gone, only
+;; `:away?`, and `:values` has the last we saw of it. But in another level,
+;; it's left behind.
 
-(defn playing?
+(defn- playing?
   "Is a level being played, as opposed to loaded?"
   [{:keys [playing]} s]
   (or (nil? playing) (= (snapshot/cpu-byte s (first playing)) (second playing))))
 
+(defn- which-level [{:keys [level]} s]
+  (mapv #(snapshot/cpu-byte s %) level))
+
+(defn- seen
+  "What we know of `object`, in slot `i`, now that it's as in `s`."
+  [{:keys [x] :as spec} s i object]
+  (assoc object :values (values spec s i) :across (place s x i) :level (which-level spec s)))
+
+(defn choose
+  "Start following what's in slot `i`, called `name`: a value for `follow`'s
+  `chosen`."
+  [spec s i name]
+  (seen spec s i {:name name}))
+
+(def ^:private leap
+  "Nothing goes this many pixels sideways in one frame. (Up and down they
+  might: some lifts leave by the top and come back at the bottom.)"
+  64)
+
 (defn follow
-  "What's become of the objects in `chosen`, {slot {:name :values :gone?
-  :away?}}, now that the game has played on to `s`."
-  [spec s chosen]
+  "What's become of the objects in `chosen`, {slot object} (see `choose`),
+  now that the game has played one frame more, to `s`. Those that have
+  something else in their slot, or were in another level, are left out.
+  `:gone?` and `:away?` say that one isn't there."
+  [{:keys [x] :as spec} s chosen]
   (if-not (playing? spec s)
     (update-vals chosen #(cond-> % (not (:gone? %)) (assoc :away? true)))
-    (reduce-kv (fn [out slot {:keys [gone? away?] :as object}]
-                 (let [there? (in-use? spec s slot)]
-                   (cond
-                     (and there? (or gone? away?)) out      ; another one, in its place
-                     away? (assoc out slot object)
-                     :else (assoc out slot (assoc object :values (values spec s slot) :gone? (not there?))))))
-               {} chosen)))
+    (let [level (which-level spec s)]
+      (reduce-kv (fn [out slot {:keys [gone? away? across] :as object}]
+                   (let [there? (in-use? spec s slot)]
+                     (cond
+                       (not= level (:level object)) out
+                       (and there? (or gone? away?)) out      ; another one, in its place
+                       (and there? (> (abs (- (place s x slot) across)) leap)) out
+                       away? (assoc out slot object)
+                       there? (assoc out slot (seen spec s slot object))
+                       :else (assoc out slot (assoc object :gone? true :values (values spec s slot))))))
+                 {} chosen))))
 
 (defn put-back
   "The same, when `s` isn't what the game did next but another moment, with
-  the `:values` of those in `chosen` put into it."
+  the `:values` of those in `chosen` put into it. (If it's in another level,
+  they've come along.)"
   [spec s chosen]
   (if (playing? spec s)
-    (update-vals chosen #(dissoc % :away?))
+    (update-vals chosen #(-> % (dissoc :away?) (assoc :level (which-level spec s))))
     chosen))

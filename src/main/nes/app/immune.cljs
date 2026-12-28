@@ -6,7 +6,7 @@
 
   They're followed as the game plays (nes.inspect.objects/follow). When one
   has gone and something new turns up in its slot, that isn't the one that
-  was chosen, so it's let go."
+  was chosen, so it's let go. So are they all in the next level."
   (:require [nes.app.state :refer [db]]
             [nes.emulator :as emu]
             [nes.inspect.objects :as objects]
@@ -14,7 +14,7 @@
             [reagent.core :as r]))
 
 ;; {slot {:name "Goomba" :values [[address value] ...]}}, and what else
-;; nes.inspect.objects/follow says about it
+;; nes.inspect.objects/choose and /follow say about it
 (defonce chosen (r/atom {}))
 
 (defn clear! "Nothing is immune." [] (reset! chosen {}))
@@ -38,7 +38,7 @@
   (swap! chosen (fn [c]
                   (if (contains? c slot)
                     (dissoc c slot)
-                    (assoc c slot {:name name :values (objects/values (spec) (snapshot/live e) slot)})))))
+                    (assoc c slot (objects/choose (spec) (snapshot/live e) slot name))))))
 
 (defn choose-at!
   "The screen was tapped at (`x`, `y`): `toggle!` what's there, if anything

@@ -21,16 +21,27 @@
   (is (nil? (objects/objects-for {:sha1 "no such game"}))))
 
 (deftest where-they-are
-  (is (= [{:slot 0 :name "Goomba" :x 32 :y 184 :w 16 :h 24}
+  (is (= [{:slot 0 :name "Goomba" :x 32 :y 192 :w 16 :h 16}
           {:slot 2 :name "green Koopa" :x -8 :y 100 :w 16 :h 24}]
          (objects/on-screen smb/objects level)))
   (is (= "object 99" (:name (objects/in-slot smb/objects (assoc-in level [:ram 0x0016] 99) 0)))))
 
+(deftest how-big-they-are
+  (let [box-of (fn [kind bumps]
+                 ((juxt :x :y :w :h)
+                  (objects/in-slot smb/objects (update level :ram assoc 0x0016 kind 0x049A bumps) 0)))]
+    (testing "a lift, and a shorter one in a castle"
+      (is (= [32 184 48 8] (box-of 0x26 6)))
+      (is (= [32 184 32 8] (box-of 0x26 5))))
+    (is (= [32 184 24 8] (box-of 0x2B 4)))
+    (is (= [28 180 16 16] (box-of 0x16 3)) "fireworks, round their place")
+    (is (= [32 184 16 24] (box-of 0x00 3)) "a Koopa, like most things")))
+
 (deftest pointing-at-one
   (let [slot-at (fn [x y reach] (:slot (objects/nearest (objects/on-screen smb/objects level) x y reach)))]
-    (is (= 0 (slot-at 40 190 0)))
-    (is (= 0 (slot-at 55 190 10)) "a near miss")
-    (is (nil? (slot-at 60 190 10)) "and one that isn't so near")
+    (is (= 0 (slot-at 40 200 0)))
+    (is (= 0 (slot-at 55 200 10)) "a near miss")
+    (is (nil? (slot-at 60 200 10)) "and one that isn't so near")
     (is (= 2 (slot-at 2 110 0)))
     (testing "where two overlap, the one whose middle is nearer"
       (let [two [{:slot 0 :x 0 :y 0 :w 16 :h 16} {:slot 1 :x 8 :y 0 :w 16 :h 16}]]
@@ -48,7 +59,7 @@
 (deftest following-one
   (let [spec smb/objects
         with (fn [s & avs] (update s :ram #(apply assoc % avs)))
-        chosen {0 {:name "Goomba" :values (objects/values spec level 0)}}
+        chosen {0 (objects/choose spec level 0 "Goomba")}
         step (fn [chosen s] (objects/follow spec s chosen))
         x-of (fn [chosen] (some (fn [[a v]] (when (= a 0x0087) v)) (get-in chosen [0 :values])))]
     (testing "as it walks"
@@ -69,4 +80,14 @@
         (is (get-in (objects/put-back spec loading away) [0 :away?]))
         (let [back (objects/put-back spec level away)]
           (is (= chosen back) "or it's put back in the level")
-          (is (= 16 (x-of (step back level)))))))))
+          (is (= 16 (x-of (step back level)))))))
+    (testing "something new takes its slot over, without its being empty first"
+      (is (= {} (step chosen (with level 0x006E 1))) "somewhere else entirely")
+      (is (contains? (step chosen (with level 0x0087 19 0x00CF 0)) 0) "but it can go off the top"))
+    (testing "in the next level, it's left behind"
+      (let [loading (with level 0x0772 0, 0x000F 0)
+            next-level (with level 0x074F 7, 0x000F 0)]
+        (is (= {} (-> chosen (step loading) (step next-level))))
+        (is (= {} (-> chosen (step (with level 0x000F 0)) (step loading) (step next-level))) "gone or not")
+        (is (contains? (step (objects/put-back spec next-level chosen) (with level 0x074F 7)) 0)
+            "but rewinding to another level brings it along")))))
