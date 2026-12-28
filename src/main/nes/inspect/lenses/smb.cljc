@@ -138,6 +138,7 @@
    :camera {:x {:low 0x071C :high 0x071A}}
    :playing [[0x0772 #{3}]]
    :clock [0x0009]
+   :stops [[0x0747 (set (range 1 256)) 0]]           ; while Mario grows, shrinks or dies
    :level [0x075F 0x074E 0x074F]                     ; the world, and which of its kind the area is
    :box [0 0 16 24]
    ;; Long lifts are shorter in castles and in the second quest, which the

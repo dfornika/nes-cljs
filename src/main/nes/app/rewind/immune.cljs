@@ -196,18 +196,34 @@
   [e frames]
   (when (seq (keeping))
     (when-not @clock (reset! clock (ticks e)))
-    (let [moving (volatile! nil)]
+    (let [moving (volatile! nil)
+          frames-left (volatile! frames)
+          set-off! (fn [hidden]
+                     (put! hidden (keeping))
+                     (put! hidden @clock)
+                     (vreset! moving (mapv :slot (on-screen hidden))))
+          arrived! (fn [hidden]
+                     (let [now (after-a-frame (spec) (snapshot/live hidden) @moving {:chosen @chosen :world @world})]
+                       (reset! chosen (:chosen now))
+                       (reset! world (:world now))
+                       (reset! clock (ticks hidden))
+                       (vswap! frames-left dec)))]
       {:frames frames
        :kept keeping
        :before-frame!
        (fn [hidden done]
          ;; the frame before this one was one of theirs
-         (when (<= 1 done frames)
-           (let [now (after-a-frame (spec) (snapshot/live hidden) @moving {:chosen @chosen :world @world})]
-             (reset! chosen (:chosen now))
-             (reset! world (:world now))
-             (reset! clock (ticks hidden))))
-         (put! hidden (keeping))
-         (when (< done frames)
-           (put! hidden @clock)
-           (vreset! moving (mapv :slot (on-screen hidden)))))})))
+         (when (and (pos? done) (pos? @frames-left)) (arrived! hidden))
+         (when (pos? @frames-left)
+           ;; In the past everything may have been standing still. They'd have
+           ;; to as well, so they take their frame aside, with that undone
+           (when-let [changes (objects/to-go-on (spec) (snapshot/live hidden))]
+             (let [then (emu/save-state hidden {:picture? false})]
+               (set-off! hidden)
+               (put! hidden changes)
+               (emu/frame! hidden)
+               (arrived! hidden)
+               (emu/restore-state! hidden then))))
+         (if (pos? @frames-left)
+           (set-off! hidden)
+           (put! hidden (keeping))))})))

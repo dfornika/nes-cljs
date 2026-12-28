@@ -110,6 +110,12 @@
                        0x0664 2, 0x0094 0xC0, 0x00A6 0x90, 0x008B 3})]
       (is (= [{:slot 4 :name "Goomba" :x 202 :y 161 :w 16 :h 16}] (objects/on-screen smb3/eight-slots s))))))
 
+(deftest standing-still
+  (is (nil? (objects/to-go-on smb2/nine-slots (ram-with {0x00D8 1}))) "about to scroll")
+  (is (= [[0x00D8 0]] (objects/to-go-on smb2/nine-slots (ram-with {0x00D8 6}))) "scrolling down")
+  (is (= [[0x0747 0]] (objects/to-go-on smb/objects (ram-with {0x0747 0xFF}))) "Mario is dying")
+  (is (nil? (objects/to-go-on smb/objects (ram-with {})))))
+
 (deftest playing-or-not
   (let [playing {0x0100 0xC0, 0x070A 1}
         playing? #(objects/playing? smb3/eight-slots (ram-with (merge playing %)))]

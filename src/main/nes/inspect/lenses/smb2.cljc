@@ -148,6 +148,8 @@
    :camera {:x {:low 0x04C0 :high 0x04BE} :y {:low 0x00CB :high 0x00CA}}
    :playing [[0x04AE #{1}] [0x0627 #{0}]]            ; the area's ready, and we aren't leaving it
    :clock [0x0010]
+   ;; While the screen scrolls up or down, and while the player grows or shrinks
+   :stops [[0x00D8 #{4 5 6 7} 0] [0x0050 #{8} 0]]
    :level [0x0531 0x0532 0x0628]                     ; level, area, and whether it's subspace or a jar
    :box [0 0 16 16]
    :boxes [[0x0090 boxes]]
