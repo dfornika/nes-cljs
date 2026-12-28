@@ -140,8 +140,10 @@ registerProcessor('nes-audio', NesAudio);
                        (reset! audio {:ctx ctx :node node :gain gain})
                        (.resume ctx)))))
           (.catch (fn [e]
-                    (when (current?) (reset! audio nil))
-                    (throw e)))))))
+                    ;; (turned off while it was loading: that's no failure)
+                    (when (current?)
+                      (reset! audio nil)
+                      (throw e))))))))
 
 (defn disable!
   "Stop sound and release the audio device."

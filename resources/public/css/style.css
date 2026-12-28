@@ -130,6 +130,14 @@ html, body, #app {
 .control-row.extra { column-gap: 20px; }
 .control-row.extra:empty { display: none; }
 
+/* Holding a button down (to rewind, say) on a phone would select the nearest
+   words, on the button or beside it */
+.app-header, .console-buttons, .screen-box {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
 /* The buttons and menus round the screen */
 .app-header > button, .console-buttons button, .console-buttons select {
     box-sizing: border-box;
