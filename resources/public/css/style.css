@@ -104,38 +104,6 @@ html, body, #app {
     pointer-events: none;
 }
 
-/* What doesn't rewind: always one line, as tall with nothing chosen as with
-   something, so that choosing doesn't move the screen above it. When there
-   isn't room for all the names, they're cut short. */
-.immune-chooser {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    height: 26px;
-    font-size: 14px;
-}
-
-.immune-chooser label {
-    flex: none;
-    cursor: pointer;
-}
-
-.immune-chooser button {
-    display: flex;
-    gap: 4px;
-    flex: 0 1 auto;
-    min-width: 0;
-    max-height: 100%;
-    padding: 1px 4px;
-    white-space: nowrap;
-    overflow: hidden;
-}
-
-.immune-chooser button span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
 .console-buttons {
     display: flex;
     flex-direction: column;

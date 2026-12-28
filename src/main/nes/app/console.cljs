@@ -234,7 +234,7 @@
 (defn- drawn-over?
   "Is anything drawn over the picture that has to keep up with every frame?"
   []
-  (or (seq (:overlays @db)) (immune/shown?)))
+  (or (seq (:overlays @db)) @immune/choosing?))
 
 ;; While moving: {:last-ts, :part} (:part of a frame still to move), and
 ;; :let-go, when the controls were
