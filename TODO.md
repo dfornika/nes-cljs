@@ -47,7 +47,10 @@ committed to; pick whatever looks fun.
 
 - [x] **Match lenses by ROM hash** (SHA-1 without the header, as No-Intro lists it)
 - [x] **Several lenses per game**, plus lenses for any game; picker in the Lens tab;
-  `lens!` / `lenses` / `look` / `lens-source` at the REPL, Copy as code in the tab
+  `lens!` / `lenses` / `look` / `lens-source` at the REPL, Copy as EDN in the tab
+- [x] **Lenses as data files** – the bundled ones are `resources/nes/lenses/*.edn`, with no code in them, and
+  a malli schema says what a file may have in it (`nes.inspect.lens-schema`, 2026-12-28)
+- [ ] **Open a lens file in the page** – checked against the schema first, so it can be anyone's
 - [ ] **Lens fields with notes** (e.g. "approximate") and units, shown in the Lens tab
 - [x] **Edit a lens value from the Lens tab** (RAM, or ROM: a live ROM hack; download the
   changed ROM from the Cartridge tab)

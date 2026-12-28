@@ -9,8 +9,7 @@
      :lives  [:u8 0x075A]
      :cursor [:struct 0x0050 [:x :u8, :y :u8]]
      :cards  [:array 0x0300 20 :u8]
-     :status [:bits 0x0010 {:paused 7, :two-player 0}]
-     :custom [:fn (fn [snapshot] ...)]}
+     :status [:bits 0x0010 {:paused 7, :two-player 0}]}
 
   `interpret` applies a lens to a snapshot (see nes.inspect.snapshot) and returns
   a map with the same keys and the decoded values.
@@ -39,14 +38,64 @@
     [:bits addr {k bit}]    named single bits of one byte
     [:enum addr {n name}]   a byte that stands for one of a few things,
                             e.g. {0 \"air\" 1 \"ground\"}; values not
-                            listed come out as the number
+                            listed come out as the number, or as `other`
+                            if that's given: [:enum addr {n name} other]
+    [:flags addr {bit name} none]  the names of the bits that are set, in
+                            words: \"dead, poison\"; `none` if there aren't any
     [:array addr n type]    n values of a fixed-size type, one after another
     [:struct addr [k type ...]]  fields of fixed-size types, one after another
     [:text addr n table]    n bytes of text, through a text table (a map
                             of byte -> string, see nes.inspect.text-table)
     [:screen-text table]    the text on screen right now, through a text
                             table: a vector of the lines that have any
+    [:digits-le addr n]     as :digits, least significant first
+
+  For values that aren't in whole bytes, or not in one place:
+    [:bit addr n]           bit n of a byte (0-7), as true or false
+    [:part addr from n]     some of a byte's bits, as a number: n of them,
+                            starting at bit `from`. The high half of a byte
+                            is [:part addr 4 4]
+    [:split lo hi ...]      a number whose bytes are in different places,
+                            lowest first. (A game with several enemies often
+                            has a table of low bytes and one of high bytes)
+
+  Made from other fields:
+    [:adjust {:times a, :divide b, :plus c} spec]
+                            a number, times a, divided by b, plus c (each
+                            can be left out). For a world that's kept as
+                            one less than it's shown: [:adjust {:plus 1} ...]
+    [:sum [spec ...]]       numbers, added up
+    [:group [[k spec] ...]] a map, like :struct, but of any fields
+    [:enum spec {n name}]   :enum and :part can have a number field in
+                            place of the address
+
+  A table of things, one to a slot, as most games keep their enemies:
+    [:table {:slots 6                        ; slots 0-5, or [1 6] for 1-6
+             :in-use [:u8 0x000F]            ; leave out the slots where this is 0
+             :columns [[:slot [:slot]]
+                       [:type [:enum 0x0016 {6 \"Goomba\"}]]
+                       [:x [:split 0x0087 0x006E]]]}]
+  gives a vector of maps, one for each slot in use. Addresses are slot 0's
+  (even if the slots start later), and the next slot's are one more. More keys:
+    :every 16               the next slot's are 16 more
+    :empty #{0xFF}          the values of :in-use that mean it's empty, if
+                            not 0. (:in-use can be true or false too)
+    :always #{0}            slots to show whatever :in-use says
+  and in a table's fields:
+    [:slot]                 which slot it is
+    [:slot-bit addr]        true or false, from bytes with one bit for each
+                            slot: slot 0 is bit 0 of addr, slot 8 bit 0 of
+                            the next byte
+    [:every n spec]         a field whose next slot is n bytes on, whatever
+                            the table's :every
+  [:count table] is how many slots are in use.
+
+  And for lenses made at the REPL or in code, but not in a file:
     [:fn f]                 anything else: (f snapshot)
+
+  The lenses for particular games are data files, resources/nes/lenses/*.edn:
+  see nes.inspect.lens-file, and nes.inspect.lens-schema for exactly what's
+  allowed.
 
   ROM: wrap a spec in [:rom ...] to read it from the cartridge instead of
   from RAM, with the address being an offset in the .nes file (counting
@@ -89,10 +138,20 @@
       (recur more (+ at (size-of (elem-type t))) (conj out [k t at]))
       out)))
 
+(defn- in-order
+  "A map of [k v] pairs that keeps them in order, however many there are."
+  [pairs]
+  (apply array-map (mapcat identity pairs)))
+
 (defn- read-with
-  "Decode `spec` from snapshot `s`, getting bytes with (byte addr)."
-  [s byte [type addr & args :as spec]]
-  (let [bytes (fn [a n] (mapv #(byte (+ a %)) (range n)))]
+  "Decode `spec` from snapshot `s`, getting bytes with (byte addr). In a
+  :table, `slot` is which one, and `at-slot` gets bytes for tables of their
+  own: (at-slot n) is a `byte` for one where each slot has n bytes."
+  [s byte {:keys [slot at-slot] :as in-table} [type addr & args :as spec]]
+  (let [bytes (fn [a n] (mapv #(byte (+ a %)) (range n)))
+        part (fn [spec] (read-with s byte in-table spec))
+        ;; for the types that take a field or an address
+        value (fn [x] (if (vector? x) (part x) (byte x)))]
     (case type
       :u8 (byte addr)
       :s8 (when-let [b (byte addr)] (if (>= b 0x80) (- b 0x100) b))
@@ -119,18 +178,58 @@
                 (reduce (fn [acc b] (+ (* acc 100) (digits b))) 0 (rseq (bytes addr n))))
       :digits (let [[n] args]
                 (reduce (fn [acc d] (+ (* acc 10) d)) 0 (bytes addr n)))
-      :enum (let [[names] args
-                  b (byte addr)]
-              (get names b b))
+      :digits-le (let [[n] args]
+                   (reduce (fn [acc d] (+ (* acc 10) d)) 0 (rseq (bytes addr n))))
+      :enum (let [[names other] args
+                  b (value addr)]
+              (get names b (or other b)))
+      :flags (let [[names none] args
+                   b (byte addr)
+                   on (when b (for [[bit nm] (sort-by key names) :when (bit-test b bit)] nm))]
+               (if (seq on) (str/join ", " on) none))
+      :bit (some-> (byte addr) (bit-test (first args)))
+      :part (let [[from n] args]
+              (some-> (value addr) (bit-shift-right from) (bit-and (dec (bit-shift-left 1 n)))))
+      :split (let [bs (map byte (rest spec))]
+               (when (every? some? bs)
+                 (reduce (fn [acc b] (+ (* 256 acc) b)) 0 (reverse bs))))
+      :adjust (let [{:keys [times divide plus]} addr]
+                (when-let [v (part (first args))]
+                  (cond-> v
+                    times (* times)
+                    ;; (a decimal: on the JVM, whole numbers would give a fraction)
+                    divide (/ (double divide))
+                    plus (+ plus))))
+      :sum (let [vs (map part addr)]
+             (when (every? some? vs) (reduce + vs)))
+      :group (in-order (for [[k field] addr] [k (part field)]))
+      :table (let [{:keys [slots every in-use empty always columns]} addr
+                   [from to] (if (vector? slots) slots [0 (dec slots)])
+                   empty (or empty #{0})]
+               (vec (for [i (range from (inc to))
+                          :let [at-slot (fn [n] #(byte (+ % (* i n))))
+                                field (fn [spec]
+                                        (read-with s (at-slot (or every 1)) {:slot i :at-slot at-slot} spec))]
+                          :when (or (nil? in-use)
+                                    (contains? always i)
+                                    (let [v (field in-use)]
+                                      (if (boolean? v) v (not (or (nil? v) (contains? empty v))))))]
+                      (in-order (for [[k spec] columns] [k (field spec)])))))
+      :count (count (part addr))
+      :slot slot
+      :slot-bit (when slot
+                  ;; (one byte for every eight slots, so not where :every says)
+                  (some-> ((at-slot 0) (+ addr (quot slot 8))) (bit-test (mod slot 8))))
+      :every (when slot (read-with s (at-slot addr) in-table (first args)))
       :bits (let [[names] args
                   b (byte addr)]
               (into {} (for [[k bit] names] [k (bit-test b bit)])))
       :array (let [[n elem] args
                    size (size-of (elem-type elem))]
-               (mapv #(read-with s byte (elem-spec elem (+ addr (* % size)))) (range n)))
+               (mapv #(read-with s byte in-table (elem-spec elem (+ addr (* % size)))) (range n)))
       :struct (let [[fields] args]
                 (into {} (for [[k t at] (struct-offsets fields)]
-                           [k (read-with s byte (elem-spec t (+ addr at)))])))
+                           [k (read-with s byte in-table (elem-spec t (+ addr at)))])))
       :text (let [[n table] args]
               (text-table/decode table (bytes addr n)))
       :screen-text (let [table addr   ; [:screen-text table]
@@ -138,14 +237,14 @@
                      (vec (remove str/blank?
                                   (map str/trimr
                                        (text-table/screen-lines table #(nth nt (- % 0x2000)) 0x2000)))))
-      :rom (read-with s #(snapshot/rom-byte s %) addr)   ; [:rom inner-spec]
+      :rom (read-with s #(snapshot/rom-byte s %) nil addr)   ; [:rom inner-spec]
       :fn ((second spec) s)
       (throw (ex-info (str "Unknown field type " type) {:spec spec})))))
 
 (defn read-field
   "Decode one field spec (see the namespace docs) from snapshot `s`."
   [s spec]
-  (read-with s #(snapshot/cpu-byte s %) spec))
+  (read-with s #(snapshot/cpu-byte s %) nil spec))
 
 (defn interpret
   "Apply `lens` (a map of field name -> field spec) to snapshot `s`."
@@ -163,7 +262,13 @@
 (defn- writes-with
   [s byte space [type addr & args] path value]
   (let [w (fn [a v] {:space space :addr a :value (bit-and v 0xFF)})
-        number (fn [v] (if (number? v) v (util/parse-int v)))]
+        number (fn [v] (if (number? v) v (util/parse-int v)))
+        within (fn [spec path value] (writes-with s byte space spec path value))
+        ;; put `v` in `n` of the byte's bits, from bit `from`, and keep the rest
+        set-bits (fn [from n v]
+                   (when-let [b (byte addr)]
+                     (let [mask (bit-shift-left (dec (bit-shift-left 1 n)) from)]
+                       [(w addr (bit-or (bit-and b (bit-not mask)) (bit-and (bit-shift-left v from) mask)))])))]
     (case type
       (:u8 :s8) [(w addr (number value))]
       :u16 (let [v (number value)] [(w addr v) (w (inc addr) (bit-shift-right v 8))])
@@ -174,8 +279,23 @@
                       [(w addr v) (w (inc addr) (bit-shift-right v 8))])
       :bool [(w addr (if value 1 0))]
       :enum (let [[names] args
-                  by-name (into {} (map (fn [[n nm]] [nm n]) names))]
-              [(w addr (if (contains? by-name value) (by-name value) (number value)))])
+                  by-name (into {} (map (fn [[n nm]] [nm n]) (sort-by key > names)))   ; the lowest, if two share a name
+                  n (if (contains? by-name value) (by-name value) (number value))]
+              (cond (nil? n) nil
+                    (vector? addr) (within addr [] n)
+                    :else [(w addr n)]))
+      :bit (set-bits (first args) 1 (if value 1 0))
+      ;; (part of another field can only be read)
+      :part (when-let [v (and (number? addr) (number value))]
+              (set-bits (first args) (second args) v))
+      :split (when-let [v (number value)]
+               (vec (map-indexed (fn [i a] (w a (bit-shift-right v (* 8 i)))) (cons addr args))))
+      :adjust (let [{:keys [times divide plus]} addr]
+                (when-let [v (if (number? value) value (util/parse-number value))]
+                  (within (first args) []
+                          (util/round (/ (* (- v (or plus 0)) (or divide 1)) (double (or times 1)))))))
+      :group (let [[k & more] path]
+               (some (fn [[fk spec]] (when (= fk k) (within spec more value))) addr))
       :bits (let [[names] args
                   [k] path
                   bit (names k)
@@ -192,6 +312,8 @@
                        (w (+ addr i) (+ (* 16 (nth ds at)) (nth ds (inc at)))))))
       :digits (let [[n] args]
                 (vec (map-indexed #(w (+ addr %1) %2) (digits-of (number value) n))))
+      :digits-le (let [[n] args]
+                   (vec (map-indexed #(w (+ addr %1) %2) (reverse (digits-of (number value) n)))))
       :array (let [[n elem] args
                    [i & more] path]
                (when (and (int? i) (< -1 i n))
@@ -212,7 +334,7 @@
 (defn writes
   "The bytes to write to give field `spec` the value `value`, as a vector
   of {:space :cpu/:rom :addr :value}, or nil if that field can't be
-  changed (computed fields, the screen). For part of an :array, :struct
+  changed (tables, sums, computed fields, the screen). For part of an :array, :struct
   or :bits field, `path` says which part: [3], [:x], [:paused]. `s` is a
   snapshot, for fields that change some bits of a byte and keep the rest."
   ([s spec value] (writes s spec [] value))
@@ -224,7 +346,13 @@
   ([spec] (editable? spec []))
   ([[type addr & args] path]
    (case type
-     (:u8 :s8 :u16 :u24 :u8.8 :s8.8 :u16.8 :bool :enum :bcd :bcd-le :digits :text) (empty? path)
+     (:u8 :s8 :u16 :u24 :u8.8 :s8.8 :u16.8 :bool :bcd :bcd-le :digits :digits-le :text :bit :split)
+     (empty? path)
+     :enum (and (empty? path) (or (not (vector? addr)) (editable? addr)))
+     :part (and (empty? path) (number? addr))
+     :adjust (and (empty? path) (editable? (first args)))
+     :group (and (seq path)
+                 (some (fn [[k spec]] (when (= k (first path)) (editable? spec (rest path)))) addr))
      :bits (= 1 (count path))
      :array (and (seq path) (editable? (elem-spec (second args) 0) (rest path)))
      :struct (and (seq path)
@@ -343,37 +471,69 @@
                      [:stack [:fn #(:stack (default-lens %))]]
                      [:visible-sprites [:fn #(:visible-sprites (default-lens %))]]]})
 
-(defn- spec-source
-  "A field spec as code. Functions can't be printed back as code, so :fn
-  fields come out as a placeholder to fill in."
-  [[type :as spec]]
-  (if (= type :fn)
-    "[:fn (fn [s] ...)]"
-    (pr-str spec)))
+;; ---------------------------------------------------------------------------
+;; A lens as text
 
-(defn- hex-addresses
-  "Rewrite the address in field specs like [:u8 63] as [:u8 0x003F]."
-  [src]
-  (str/replace src #"(\[:[a-z0-9.-]+ )(\d+)"
-               (fn [[_ before n]]
-                 (str before "0x" (util/hex-digits (util/parse-int n) 4)))))
+(defn addresses
+  "The addresses in field `spec`, in the order they're written: for a
+  :table, slot 0's."
+  [[type & [x & more :as args]]]
+  (case type
+    (:fn :slot :screen-text) []
+    (:enum :part) (if (vector? x) (addresses x) [x])
+    :split (vec args)
+    (:adjust :every) (addresses (first more))
+    :sum (into [] (mapcat addresses) x)
+    :group (into [] (mapcat (comp addresses second)) x)
+    (:rom :count) (addresses x)
+    :table (into [] (mapcat addresses) (concat (when-let [in-use (:in-use x)] [in-use]) (map second (:columns x))))
+    [x]))
+
+(defn- data-source
+  "`x` as EDN, tables of numbers in order."
+  [x]
+  (pr-str (if (and (map? x) (every? int? (keys x))) (into (sorted-map) x) x)))
+
+(defn- spec-source
+  "A field spec as EDN, with its addresses in hex."
+  [[type & [x & more :as args]]]
+  (let [address #(if (vector? %) (spec-source %) (str "0x" (util/hex-digits % 4)))
+        pairs (fn [kvs] (str "[" (str/join " " (for [[k spec] kvs] (str "[" (pr-str k) " " (spec-source spec) "]"))) "]"))
+        written (case type
+                  (:slot :screen-text) (map data-source args)
+                  :split (map address args)
+                  (:adjust :every) [(pr-str x) (spec-source (first more))]
+                  :sum [(str "[" (str/join " " (map spec-source x)) "]")]
+                  :group [(pairs x)]
+                  (:rom :count) [(spec-source x)]
+                  :table [(str "{"
+                               (str/join ", " (for [k [:slots :every :in-use :empty :always :columns] :when (contains? x k)]
+                                                (str (pr-str k) " "
+                                                     (case k
+                                                       :in-use (spec-source (x k))
+                                                       :columns (pairs (x k))
+                                                       (pr-str (x k))))))
+                               "}")]
+                  (cons (address x) (map data-source more)))]
+    (str "[" (str/join " " (cons (pr-str type) written)) "]")))
 
 (defn source
-  "Lens `entry` as a `register!` form to paste into a file. If it was
-  registered by file name and the ROM's `sha1` is given, it's written with
-  the hash instead, so it'll work whatever the file is called."
+  "Lens `entry` as the text of a lens file (see nes.inspect.lens-file). It's
+  for the ROM with this `sha1`, if that's given, otherwise for the one it's
+  registered for. Fields computed by a function can't go in a file, so
+  there's a comment in place of each."
   ([entry] (source entry nil))
   ([{:keys [rom name doc fields objects]} sha1]
-   (let [by-hash? (and sha1 (string? rom) (not= rom sha1))]
-     (str "(lens/register!\n"
-          " {:rom " (pr-str (if by-hash? sha1 rom))
-          (when by-hash? (str " ; " rom))
-          "\n  :name " (pr-str name)
-          (when doc (str "\n  :doc " (pr-str doc)))
-          "\n  :fields\n  ["
-          (apply str (interpose "\n   "
-                                (for [[k spec] fields]
-                                  (str "[" (pr-str k) " " (hex-addresses (spec-source spec)) "]"))))
-          "]"
-          (when objects (str "\n  :objects " (pr-str objects)))
-          "})"))))
+   (let [rom (or sha1 rom)]
+     (str "{:roms {" (pr-str rom) " " (pr-str (get @games rom "")) "}\n"
+          " :lenses\n"
+          " [{:name " (pr-str name)
+          (when doc (str "\n   :doc " (pr-str doc)))
+          "\n   :fields\n   ["
+          (str/join "\n    " (for [[k [type :as spec]] fields]
+                               (if (= type :fn)
+                                 (str "; " (pr-str k) " is computed by a function")
+                                 (str "[" (pr-str k) " " (spec-source spec) "]"))))
+          "\n    ]"
+          (when objects (str "\n   :objects " (pr-str objects)))
+          "}]}\n"))))

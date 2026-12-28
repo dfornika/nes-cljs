@@ -1,0 +1,209 @@
+;; Lenses for Final Fantasy (USA), Square, 1990.
+;;
+;; Addresses from the Data Crystal wiki's RAM map (content under the GNU
+;; Free Documentation License 1.2), and Disch's commented disassembly, which
+;; has much more:
+;; - https://datacrystal.tcrf.net/wiki/Final_Fantasy/RAM_map
+;; - https://github.com/Entroper/FF1Disassembly
+;;
+;; Not yet checked against the game running in this emulator.
+;;
+;; Things to know:
+;; - The party is kept in the cartridge's memory, not the console's: 64
+;;   bytes for each character from $6100, and their magic from $6300. Saving
+;;   copies it all to $6400, which a battery keeps.
+;; - Where the two disagree, this follows the disassembly: magic left to
+;;   use comes before the most there can be, and a character's level is
+;;   kept as one less than it is.
+;; - A weapon or piece of armor is a number, plus 128 if it's being worn.
+;; - Spells are numbered 1 to 8 within their level, 0 for none.
+
+{:roms {"c9cfbf5455085e198dce039298b083cd6fc88bce" "Final Fantasy (USA)"}
+
+ :tables
+ {;; The game's font
+  :letters
+  [:runs {0x80 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+          0xBE "'" 0xBF "," 0xC0 "." 0xC2 "-" 0xC4 "!" 0xC5 "?" 0xFF " "}]
+
+  :classes
+  {0 "Fighter" 1 "Thief" 2 "Black Belt" 3 "Red Mage" 4 "White Mage" 5 "Black Mage" 6 "Knight" 7 "Ninja"
+   8 "Master" 9 "Red Wizard" 10 "White Wizard" 11 "Black Wizard"}}
+
+ :text-tables
+ [{:name "Letters" :table :letters}]
+
+ :lenses
+ [{:name "Party"
+   :doc "The four Light Warriors, their gold, the orbs they've lit, and where they are."
+   :fields
+   [[:party [:table {:slots 4
+                     :every 64
+                     :columns [[:name [:text 0x6102 4 :letters]]
+                               [:class [:enum 0x6100 :classes]]
+                               [:level [:adjust {:plus 1} [:u8 0x6126]]]
+                               [:hp [:u16 0x610A]]
+                               [:most-hp [:u16 0x610C]]
+                               [:is [:flags 0x6101 {0 "dead" 1 "stone" 2 "poison" 3 "dark" 4 "stunned" 5 "asleep" 6 "mute" 7 "confused"} "fine"]]]}]]
+    [:gold [:u24 0x601C]]
+    [:orbs-lit [:struct 0x6032 [:fire :bool :water :bool :air :bool :earth :bool]]]
+    [:on-foot-or [:enum 0x0042 {1 "walking" 2 "canoe" 4 "ship" 8 "airship"}]]
+    [:in-a-town-or-dungeon [:bits 0x002D {:yes 0}]]
+    ;; the square at the top left of the screen
+    [:world-map-x [:u8 0x0027]]
+    [:world-map-y [:u8 0x0028]]
+    [:local-map-x [:u8 0x0029]]
+    [:local-map-y [:u8 0x002A]]
+    [:map-number [:u8 0x0048]]
+    [:message-speed [:u8 0x00FA]]]}
+
+  {:name "Character 1"
+   :doc "One character: the numbers on the status screen, what they're carrying (128 more if they're wearing it), and their magic. Numbers in magic go from level 1 to 8."
+   :fields
+   [[:name [:text 0x6102 4 :letters]]
+    [:class [:enum 0x6100 :classes]]
+    [:is [:bits 0x6101 {:dead 0 :stone 1 :poison 2 :dark 3 :stunned 4 :asleep 5 :mute 6 :confused 7}]]
+    [:level-less-one [:u8 0x6126]]
+    [:experience [:u24 0x6107]]
+    [:hp [:u16 0x610A]]
+    [:most-hp [:u16 0x610C]]
+    [:strength [:u8 0x6110]]
+    [:agility [:u8 0x6111]]
+    [:intelligence [:u8 0x6112]]
+    [:vitality [:u8 0x6113]]
+    [:luck [:u8 0x6114]]
+    [:damage [:u8 0x6120]]
+    [:hit-percent [:u8 0x6121]]
+    [:absorb [:u8 0x6122]]
+    [:evade-percent [:u8 0x6123]]
+    [:weapons [:array 0x6118 4 :u8]]
+    [:armor [:array 0x611C 4 :u8]]
+    [:magic-left [:array 0x6320 8 :u8]]
+    [:most-magic [:array 0x6328 8 :u8]]
+    [:spells-by-level [:table {:slots 8
+                               :every 4
+                               :columns [[:level [:adjust {:plus 1} [:slot]]]
+                                         [:spells [:array 0x6300 3 :u8]]]}]]]}
+
+  {:name "Character 2"
+   :doc "One character: the numbers on the status screen, what they're carrying (128 more if they're wearing it), and their magic. Numbers in magic go from level 1 to 8."
+   :fields
+   [[:name [:text 0x6142 4 :letters]]
+    [:class [:enum 0x6140 :classes]]
+    [:is [:bits 0x6141 {:dead 0 :stone 1 :poison 2 :dark 3 :stunned 4 :asleep 5 :mute 6 :confused 7}]]
+    [:level-less-one [:u8 0x6166]]
+    [:experience [:u24 0x6147]]
+    [:hp [:u16 0x614A]]
+    [:most-hp [:u16 0x614C]]
+    [:strength [:u8 0x6150]]
+    [:agility [:u8 0x6151]]
+    [:intelligence [:u8 0x6152]]
+    [:vitality [:u8 0x6153]]
+    [:luck [:u8 0x6154]]
+    [:damage [:u8 0x6160]]
+    [:hit-percent [:u8 0x6161]]
+    [:absorb [:u8 0x6162]]
+    [:evade-percent [:u8 0x6163]]
+    [:weapons [:array 0x6158 4 :u8]]
+    [:armor [:array 0x615C 4 :u8]]
+    [:magic-left [:array 0x6360 8 :u8]]
+    [:most-magic [:array 0x6368 8 :u8]]
+    [:spells-by-level [:table {:slots 8
+                               :every 4
+                               :columns [[:level [:adjust {:plus 1} [:slot]]]
+                                         [:spells [:array 0x6340 3 :u8]]]}]]]}
+
+  {:name "Character 3"
+   :doc "One character: the numbers on the status screen, what they're carrying (128 more if they're wearing it), and their magic. Numbers in magic go from level 1 to 8."
+   :fields
+   [[:name [:text 0x6182 4 :letters]]
+    [:class [:enum 0x6180 :classes]]
+    [:is [:bits 0x6181 {:dead 0 :stone 1 :poison 2 :dark 3 :stunned 4 :asleep 5 :mute 6 :confused 7}]]
+    [:level-less-one [:u8 0x61A6]]
+    [:experience [:u24 0x6187]]
+    [:hp [:u16 0x618A]]
+    [:most-hp [:u16 0x618C]]
+    [:strength [:u8 0x6190]]
+    [:agility [:u8 0x6191]]
+    [:intelligence [:u8 0x6192]]
+    [:vitality [:u8 0x6193]]
+    [:luck [:u8 0x6194]]
+    [:damage [:u8 0x61A0]]
+    [:hit-percent [:u8 0x61A1]]
+    [:absorb [:u8 0x61A2]]
+    [:evade-percent [:u8 0x61A3]]
+    [:weapons [:array 0x6198 4 :u8]]
+    [:armor [:array 0x619C 4 :u8]]
+    [:magic-left [:array 0x63A0 8 :u8]]
+    [:most-magic [:array 0x63A8 8 :u8]]
+    [:spells-by-level [:table {:slots 8
+                               :every 4
+                               :columns [[:level [:adjust {:plus 1} [:slot]]]
+                                         [:spells [:array 0x6380 3 :u8]]]}]]]}
+
+  {:name "Character 4"
+   :doc "One character: the numbers on the status screen, what they're carrying (128 more if they're wearing it), and their magic. Numbers in magic go from level 1 to 8."
+   :fields
+   [[:name [:text 0x61C2 4 :letters]]
+    [:class [:enum 0x61C0 :classes]]
+    [:is [:bits 0x61C1 {:dead 0 :stone 1 :poison 2 :dark 3 :stunned 4 :asleep 5 :mute 6 :confused 7}]]
+    [:level-less-one [:u8 0x61E6]]
+    [:experience [:u24 0x61C7]]
+    [:hp [:u16 0x61CA]]
+    [:most-hp [:u16 0x61CC]]
+    [:strength [:u8 0x61D0]]
+    [:agility [:u8 0x61D1]]
+    [:intelligence [:u8 0x61D2]]
+    [:vitality [:u8 0x61D3]]
+    [:luck [:u8 0x61D4]]
+    [:damage [:u8 0x61E0]]
+    [:hit-percent [:u8 0x61E1]]
+    [:absorb [:u8 0x61E2]]
+    [:evade-percent [:u8 0x61E3]]
+    [:weapons [:array 0x61D8 4 :u8]]
+    [:armor [:array 0x61DC 4 :u8]]
+    [:magic-left [:array 0x63E0 8 :u8]]
+    [:most-magic [:array 0x63E8 8 :u8]]
+    [:spells-by-level [:table {:slots 8
+                               :every 4
+                               :columns [[:level [:adjust {:plus 1} [:slot]]]
+                                         [:spells [:array 0x63C0 3 :u8]]]}]]]}
+
+  {:name "Bag"
+   :doc "What the party's carrying, and the ship, airship and bridge. Tick a box to have something."
+   :fields
+   [[:key-items [:struct 0x6021 [:lute :bool :crown :bool :crystal :bool :herb :bool :mystic-key :bool :tnt :bool
+                                 :adamant :bool :slab :bool :ruby :bool :rod :bool :floater :bool :chime :bool
+                                 :tail :bool :cube :bool :bottle :bool :oxyale :bool]]]
+    [:canoe [:bool 0x6012]]
+    [:tents [:u8 0x6036]]
+    [:cabins [:u8 0x6037]]
+    [:houses [:u8 0x6038]]
+    [:heal-potions [:u8 0x6039]]
+    [:pure-potions [:u8 0x603A]]
+    [:soft-potions [:u8 0x603B]]
+    [:ship [:struct 0x6000 [:have-it :bool :x :u8 :y :u8]]]
+    [:airship [:struct 0x6004 [:have-it :bool :x :u8 :y :u8]]]
+    [:bridge-built [:bool 0x6008]]]}
+
+  {:name "Battle"
+   :doc "The enemies in a battle, and the last blow. Out of battle, these are left over from the last one."
+   :fields
+   [[:enemies [:table {:slots 9
+                       :every 20
+                       :in-use [:every 1 [:u8 0x6BB7]]
+                       :empty #{0xFF}
+                       :columns [[:place [:slot]]
+                                 [:type [:every 1 [:u8 0x6BB7]]]
+                                 [:hp [:u16 0x6BD5]]
+                                 [:strength [:u8 0x6BDE]]
+                                 [:defense [:u8 0x6BD7]]
+                                 [:experience [:u16 0x6BE0]]
+                                 [:gold [:u16 0x6BE2]]
+                                 [:is [:flags 0x6BD9 {0 "dead" 1 "stone" 2 "poison" 3 "dark" 4 "stunned" 5 "asleep" 6 "mute" 7 "confused"} "fine"]]]}]]
+    [:battle-number [:u8 0x006A]]
+    [:struck-first [:bool 0x6BAE]]
+    [:hits-landed [:u8 0x686A]]
+    [:damage [:u16 0x6882]]
+    [:result [:enum 0x6B86 {0 "still going" 1 "party beaten" 2 "won" 3 "ran away"}]]
+    [:steps-counter [:u8 0x00F5]]]}]}

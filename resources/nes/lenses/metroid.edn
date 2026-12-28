@@ -1,0 +1,92 @@
+;; Lenses for Metroid (USA), Nintendo, 1987.
+;;
+;; Addresses from the Data Crystal wiki's RAM map (content under the GNU
+;; Free Documentation License 1.2), checked against a commented disassembly
+;; of the game:
+;; - https://datacrystal.tcrf.net/wiki/Metroid/RAM_map
+;; - https://datacrystal.tcrf.net/wiki/Metroid/TBL (the fonts)
+;; - https://github.com/nmikstas/metroid-disassembly
+;;
+;; Not yet checked against the game running in this emulator.
+;;
+;; What Samus has found is in the cartridge's own RAM, from $6877. Her energy
+;; is decimal, one digit to each half of $0106 and $0107: tenths, ones, tens,
+;; and full tanks. The tenths are never shown.
+;;
+;; The engine's loops go over six enemy slots, which the wiki doesn't say.
+
+{:roms {"fdbfc7871962f72a1ef57e5a7e456164fb93430b" "Metroid (USA)"}
+
+ :tables
+ {;; The font of the title and password screens
+  :letters
+  [:runs {0x00 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" 0xFF " "}]
+
+  ;; The wiki's second table, for its other font
+  :other-letters
+  [:runs {0xD0 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" 0xFF " "}]}
+
+ :text-tables
+ [{:name "Letters" :table :letters}
+  {:name "Other letters" :table :other-letters}]
+
+ :lenses
+ [{:name "Samus"
+   :doc "Energy, missiles, where Samus is and what she's doing. The energy to edit is in tenths: 990 is 99, and 1990 is that and a full tank."
+   :fields
+   [;; as the game shows it
+    [:energy [:group [[:full-tanks [:part 0x0107 4 4]]
+                      [:energy [:sum [[:adjust {:times 10} [:part 0x0107 0 4]] [:part 0x0106 4 4]]]]]]]
+    [:energy-in-tenths [:bcd-le 0x0106 2]]
+    [:missiles [:u8 0x6879]]
+    [:firing [:enum 0x010E {0 "beam" 1 "missiles"}]]
+    [:doing [:enum 0x0300 {0 "standing" 1 "running" 2 "jumping" 3 "rolled up" 4 "aiming up" 5 "in a door"
+                           6 "jumping, aiming up" 7 "dying" 8 "dead" 9 "on an elevator" 20 "appearing"
+                           21 "appearing" 22 "appearing" 23 "appearing" 24 "appearing" 255 "starting"}]]
+    [:facing [:enum 0x004D {0 "right" 1 "left"}]]
+    [:x-in-room [:u8 0x030E]]
+    [:y-in-room [:u8 0x030D]]
+    [:x-speed [:s8 0x0309]]
+    [:y-speed [:s8 0x0308]]
+    [:blinking-for [:u8 0x0070]]
+    [:without-suit [:bool 0x69B3]]]}
+
+  {:name "Gear"
+   :doc "Everything Samus has found. Tick a box to give her something."
+   :fields
+   [[:items [:bits 0x6878 {:bombs 0 :high-jump 1 :long-beam 2 :screw-attack 3
+                           :maru-mari 4 :varia-suit 5 :wave-beam 6 :ice-beam 7}]]
+    [:energy-tanks [:u8 0x6877]]
+    [:missiles [:u8 0x6879]]
+    [:most-missiles [:u8 0x687A]]]}
+
+  {:name "World"
+   :doc "Where on the map Samus is, the enemies around her, the bosses' statues and Mother Brain (32 hits)."
+   :fields
+   [[:area [:enum 0x0074 {0 "Brinstar" 0x10 "Brinstar" 0x11 "Norfair" 0x12 "Kraid's hideout"
+                          0x13 "Tourian" 0x14 "Ridley's hideout"}]]
+    [:map-x [:u8 0x0050]]
+    [:map-y [:u8 0x004F]]
+    [:scrolling [:enum 0x0049 {0 "up" 1 "down" 2 "left" 3 "right"}]]
+    [:enemies [:table {:slots 6
+                       :every 16
+                       :in-use [:u8 0x6AF4]
+                       :columns [[:slot [:slot]]
+                                 [:type [:u8 0x6B02]]
+                                 [:x [:u8 0x0401]]
+                                 [:y [:u8 0x0400]]
+                                 [:hit-points [:u8 0x040B]]
+                                 [:frozen [:enum 0x6AF4 {4 "yes"} "no"]]
+                                 [:tough [:bit 0x040F 7]]]}]]
+    [:kraid-statue [:bits 0x687B {:blinking 0 :raised 7}]]
+    [:ridley-statue [:bits 0x687C {:blinking 0 :raised 7}]]
+    [:mother-brain [:enum 0x0098 {0 "not here" 1 "here" 2 "just hit" 3 "dying" 4 "disappearing" 5 "gone"
+                                  6 "time bomb set" 7 "time bomb exploded" 8 "arriving" 9 "already dead"
+                                  10 "already dead"}]]
+    [:mother-brain-hits [:u8 0x0099]]
+    [:mode [:enum 0x001D {0 "playing" 1 "title or password"}]]
+    [:running [:enum 0x001E {3 "playing" 5 "paused"}]]
+    [:age [:struct 0x687D [:low :u8 :middle :u8 :high :u8]]]
+    [:buttons-held [:bits 0x0014 {:right 0 :left 1 :down 2 :up 3 :start 4 :select 5 :b 6 :a 7}]]
+    [:frame-counter [:u8 0x002D]]
+    [:text-on-screen [:screen-text :letters]]]}]}

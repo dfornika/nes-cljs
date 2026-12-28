@@ -75,14 +75,24 @@
     [:span {:style mono} "[" (interpose " " (map str v)) "]"]
     :else [:code (pr-str v)]))
 
+(defn- address-link [addr]
+  (when addr
+    [:a {:href "#" :title "Show in the Memory tab"
+         :on-click (fn [e]
+                     (.preventDefault e)
+                     (memory-view/show! :cpu (- addr (mod addr 16)))
+                     (swap! db assoc :inspector-tab :memory))}
+     (hex addr 4)]))
+
 (defn- spec-view
   "Where a field comes from: its type, and an address you can click to see
   it in the Memory tab (or, for ROM, its offset in the .nes file)."
-  [[type addr & args]]
+  [[type addr & args :as spec]]
   (case type
     :fn [:span {:style muted} "computed"]
     :screen-text [:span {:style muted} "screen text"]
-    :rom (let [[t offset & more] addr]
+    :rom (let [[t _ & more] addr
+               offset (first (lens/addresses addr))]
            [:span {:style mono}
             [:span {:style {:background "#fbefff" :color "#8250df" :border-radius "3px"
                             :padding "0 3px" :margin-right "4px"}
@@ -92,15 +102,18 @@
             [:span {:title "Offset in the .nes file (counting its 16-byte header)"}
              "0x" (.padStart (.toUpperCase (.toString offset 16)) 5 "0")]
             (when (#{:array :text} t) [:span {:style muted} " ×" (first more)])])
+    (:table :count) [:span {:style muted} "table at " [address-link (first (lens/addresses spec))]]
+    (:split :adjust :sum :group :enum :part)
+    (let [addrs (distinct (lens/addresses spec))]
+      [:span {:style mono}
+       (name type)
+       (for [a (take 3 addrs)] ^{:key a} [:<> " " [address-link a]])
+       (when (> (count addrs) 3) [:span {:style muted} " ..."])
+       (when (= 1 (count addrs)) [:<> " " [stop-on-write-button (first addrs)]])])
     [:span {:style mono}
      (name type) " "
-     [:a {:href "#" :title "Show in the Memory tab"
-          :on-click (fn [e]
-                      (.preventDefault e)
-                      (memory-view/show! :cpu (- addr (mod addr 16)))
-                      (swap! db assoc :inspector-tab :memory))}
-      (hex addr 4)]
-     (when (and (seq args) (not (#{:enum :bits :text} type)))
+     [address-link addr]
+     (when (and (seq args) (not (#{:bits :text :flags} type)))
        [:span {:style muted} " "
         (if (= type :struct)
           ;; (a long list of names would push the values off the screen,
@@ -187,11 +200,12 @@
                    :struct (let [fields (second a)
                                  e (some (fn [[k ft]] (when (= k (first p)) ft)) (partition 2 fields))]
                              (elem (if (vector? e) (into [(first e) 0] (rest e)) [e 0]) (rest p)))
+                   :group (elem (some (fn [[k field]] (when (= k (first p)) field)) (first a)) (rest p))
                    sp)))
         [t _ names] (elem (unwrap spec) path)]
     (case t
-      :bool [:input {:type "checkbox" :checked (boolean value)
-                     :on-change #(commit! spec path (not value))}]
+      (:bool :bit) [:input {:type "checkbox" :checked (boolean value)
+                            :on-change #(commit! spec path (not value))}]
       :enum [editor spec path value {:options (vec (vals names))}]
       :text [editor spec path value :text]
       [editor spec path value :number])))
@@ -212,6 +226,14 @@
                 [:input {:type "checkbox" :checked (boolean on?)
                          :on-change #(commit! spec [k] (not on?))}]
                 (name k)])]
+
+      (and (= type :group) (map? value))
+      [:span (interpose " · "
+                        (for [[k v] value]
+                          ^{:key k}
+                          [:span {:style {:white-space "nowrap"}}
+                           [:span {:style muted} (name k) " "]
+                           (if (part-editable? [k]) [scalar-editor spec [k] v] [value-view v])]))]
 
       (and (= type :struct) (map? value) (part-editable? [(ffirst value)]))
       [:span (interpose " · "
@@ -272,19 +294,19 @@
    [:pre {:style {:background "white" :padding "8px" :font-size "12px" :margin "0 0 8px"}} example]
    [:p {:style (merge muted {:margin-bottom 0})}
     "It appears here straight away; run it again to change it. "
-    [:code "(lens-source)"] " prints it as code to keep in a file. Field types are listed in "
-    [:code "nes.inspect.lens"] "; " [:code "src/main/nes/inspect/lenses/croom.cljs"] " has examples."]])
+    [:code "(lens-source)"] " prints it as a lens file to keep. Field types are listed in "
+    [:code "nes.inspect.lens"] "; the files in " [:code "resources/nes/lenses"] " are examples."]])
 
 (defn- copy-button [text]
   (let [copied? (r/atom false)]
     (fn [text]
-      [:button {:title "Copy this lens as ClojureScript, to paste into a file"
+      [:button {:title "Copy this lens as a lens file (EDN)"
                 :on-click (fn []
                             (-> (js/navigator.clipboard.writeText text)
                                 (.then (fn []
                                          (reset! copied? true)
                                          (js/setTimeout #(reset! copied? false) 1500)))))}
-       (if @copied? "Copied ✓" "Copy as code")])))
+       (if @copied? "Copied ✓" "Copy as EDN")])))
 
 (defn- picker [lenses current]
   [:div {:style {:display "flex" :gap "6px" :flex-wrap "wrap" :margin-bottom "8px"}}
@@ -362,7 +384,7 @@
          [:p {:style (merge muted {:margin "0 0 8px" :font-size "13px"})}
           (when doc [:span doc " "])
           (case matched-by
-            :file-name "(Matched by file name: copy it as code to match by the ROM's hash instead.) "
+            :file-name "(Matched by file name: copy it as a lens file to match by the ROM's hash instead.) "
             nil)
           "Values that just changed are highlighted."]
          [fields-table fields values changed]])

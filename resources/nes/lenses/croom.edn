@@ -1,0 +1,57 @@
+;; A lens for Concentration Room (croom.nes, by Damian Yerrick), the
+;; sample ROM.
+;;
+;; Found from the REPL with snapshots and `search`/`diff` (see nes.repl):
+;;
+;; - Moving the pointer right and searching for bytes that went up each
+;;   time found its X position at $0055 (and the four sprites that draw it,
+;;   in the OAM buffer at $0200). Down did the same for Y at $0056.
+;; - $0053 and $0054 went up by one for every 24 pixels: the cards are 24
+;;   pixels apart, so these look like a board column and row for the
+;;   pointer. Not exactly the card it selects, though: with these at
+;;   (2, 4), pressing A flipped the card at (2, 5). Still to be worked out.
+;; - Flipping a card changed one byte in $0300-$033F, setting bit 6.
+;;   Dumping that page showed an 8x8 board, one byte per cell, stored a
+;;   column at a time (cell = column x 8 + row): $00 for an empty cell,
+;;   otherwise bit 7 set, bit 6 for face up, and the low 6 bits saying
+;;   which picture is on the card. Cards come in pairs with equal pictures.
+;;   $FF (as at $0300) isn't a card; it seems to mark cells off the board.
+;; - After a mismatched pair, the number at the bottom of the screen went
+;;   from 20 to 19, and so did $003F: the tries left.
+;; - $0010 goes up by one every frame (the NMI handler increments it, and
+;;   the main loop waits for it to change).
+
+{:roms {"235a3396ef05e5a302d586a70a301fd7e651848b" "Concentration Room"}
+
+ :lenses
+ [{:name "Pointer & score"
+   :doc "Where the pointer is, and how many tries are left."
+   :fields
+   [[:tries-left [:u8 0x003F]]
+    [:pointer [:struct 0x0055 [:x :u8 :y :u8]]]
+    ;; approximate: see above
+    [:pointer-cell [:struct 0x0053 [:col :u8 :row :u8]]]
+    [:frame-counter [:u8 0x0010]]]}
+
+  {:name "Board"
+   :doc "The cards on the table: an 8×8 grid at $0300, one byte per cell."
+   :fields
+   [;; a card has bit 7 set, but $FF isn't one: it marks cells outside the board
+    [:cards [:table {:slots 64
+                     :in-use [:u8 0x0300]
+                     :empty #{[:range 0 0x7F] 0xFF}
+                     :columns [[:col [:part [:slot] 3 3]]
+                               [:row [:part [:slot] 0 3]]
+                               [:picture [:part 0x0300 0 6]]
+                               [:face-up? [:bit 0x0300 6]]]}]]
+    [:cards-left [:count [:table {:slots 64
+                                  :in-use [:u8 0x0300]
+                                  :empty #{[:range 0 0x7F] 0xFF}
+                                  :columns [[:cell [:slot]]]}]]]
+    [:face-up [:table {:slots 64
+                       :in-use [:u8 0x0300]
+                       :empty #{[:range 0 0xBF] 0xFF}
+                       :columns [[:col [:part [:slot] 3 3]]
+                                 [:row [:part [:slot] 0 3]]
+                                 [:picture [:part 0x0300 0 6]]
+                                 [:face-up? [:bit 0x0300 6]]]}]]]}]}
