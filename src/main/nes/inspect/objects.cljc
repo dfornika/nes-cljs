@@ -19,7 +19,7 @@
      :y      {:low 0x00CF}
      :camera {:x {:low 0x071C :high 0x071A}}  ; where the screen's corner is, if
                                             ; places are in the level, not on the screen
-     :playing [0x0772 3]                    ; this byte is this number while a level is
+     :playing [[0x0772 #{3}]]               ; bytes, and what they are while a level is
                                             ; being played, not loaded (optional)
      :level  [0x075F 0x074E 0x074F]         ; bytes that together say which level it is, and
                                             ; don't change while it's played (optional)
@@ -27,7 +27,9 @@
                                             ; and down of its place, how wide, how tall
      :boxes  [[0x0016 {6 [0 8 16 16] ...}]] ; tables that say which have other boxes (the
                                             ; first with an answer counts; optional)
-     :bytes  [0x000F 0x0016 ...]}           ; every table: all there is to know about one
+     :bytes  [0x000F 0x0016 ...]}           ; every table: all there is to know about one.
+                                            ; [0x06A6 5] is for one that only the first 5
+                                            ; slots have
 
   Addresses are the first slot's. The next slot's is one more, and so on."
   (:require [nes.inspect.lens :as lens]
@@ -94,7 +96,11 @@
 (defn addresses
   "Where everything about slot `i` is kept."
   [{:keys [bytes]} i]
-  (mapv #(+ % i) bytes))
+  (into [] (keep (fn [table]
+                   (if (vector? table)
+                     (let [[addr n] table] (when (< i n) (+ addr i)))
+                     (+ table i))))
+        bytes))
 
 (defn values
   "Everything about slot `i`, as it is now: [[address value] ...]."
@@ -114,7 +120,7 @@
 (defn playing?
   "Is a level being played, as opposed to loaded?"
   [{:keys [playing]} s]
-  (or (nil? playing) (= (snapshot/cpu-byte s (first playing)) (second playing))))
+  (every? (fn [[addr values]] (contains? values (snapshot/cpu-byte s addr))) playing))
 
 (defn which-level
   "Which level it is, as a value to compare with another."

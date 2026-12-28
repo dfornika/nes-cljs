@@ -7,8 +7,8 @@
   - https://datacrystal.tcrf.net/wiki/Super_Mario_Bros._2_(NES)/RAM_map
   - https://github.com/Xkeeper0/smb2
 
-  Not yet checked against the game running in this emulator. Both US
-  versions get the lenses.
+  The things have been checked against the game (Rev 1) running in this
+  emulator; the rest not yet. Both US versions get the lenses.
 
   From the disassembly:
   - Everything but the player is in one of nine slots: enemies, but also
@@ -119,11 +119,51 @@
    [:types [:array 0x0090 9 [:enum thing-names]]]
    [:hits-left [:array 0x0465 9 :u8]]])
 
+(def ^:private boxes
+  "What each kind of thing covers, where it isn't 16 x 16 from its place:
+  measured by putting one of each in the game and looking at its sprites."
+  (into {}
+        (for [[box kinds]
+              [[[0 0 8 16] [0x00]]                                ; heart
+               [[0 0 16 32] [0x08 0x18 0x19 0x1C 0x3C 0x5C]]      ; Ostro, Cobrat, Birdo, door
+               [[0 0 32 16] [0x0B 0x0C 0x3B 0x41]]                ; Albatoss, logs, carpet
+               [[0 0 32 32] [0x0A 0x21 0x61]]                     ; Albatoss with a Bob-omb, Clawgrip
+               [[-7 0 32 28] [0x12]]                              ; Pidgit and his carpet
+               [[0 0 24 32] [0x1D 0x5D]]                          ; Mouser
+               [[-16 0 32 48] [0x1F 0x5F]]                        ; Tryclyde
+               [[-16 0 32 32] [0x2A 0x6A]]                        ; Fryguy
+               [[0 0 40 48] [0x2C 0x6C]]                          ; Wart
+               [[0 0 16 48] [0x2D 0x42 0x43]]]                    ; Hawkmouth
+              kind kinds]
+          [kind box])))
+
+(def nine-slots
+  "Where to find the things, for nes.inspect.objects. The tables are from the
+  disassembly, where most are called Object_something or Enemy_something."
+  {:slots 9
+   :in-use 0x0051
+   :type [0x0090 thing-names]
+   :x {:low 0x0029 :high 0x0015}
+   :y {:low 0x0033 :high 0x001F}
+   :camera {:x {:low 0x04C0 :high 0x04BE} :y {:low 0x00CB :high 0x00CA}}
+   :playing [[0x04AE #{1}] [0x0627 #{0}]]            ; the area's ready, and we aren't leaving it
+   :level [0x0531 0x0532 0x0628]                     ; level, area, and whether it's subspace or a jar
+   :box [0 0 16 16]
+   :boxes [[0x0090 boxes]]
+   :bytes [0x0051 0x0090 0x0441                      ; state, type, which of the area's it is
+           0x0015 0x0029 0x0408 0x003D 0x04CC        ; across: page, place, fraction, speed, push
+           0x001F 0x0033 0x0412 0x0047 0x04D6        ; down: the same
+           0x005B 0x006F 0x0489 0x046E 0x0492        ; touching, direction, hit box, how it behaves
+           0x0065 0x009F                             ; drawing
+           [0x0086 8] 0x0453 0x042F 0x0438 0x044A 0x045C   ; timers: throwing, stunned, shaking, flashing
+           0x0465 0x00A8 0x041C 0x04A4               ; hits left, being carried, held still
+           0x0079 0x00B1 0x0477 0x0480 0x049B]})     ; what each kind keeps for itself
+
 (doseq [[rom title] {sha1 "Super Mario Bros. 2 (USA)", rev-1-sha1 "Super Mario Bros. 2 (USA) (Rev 1)"}]
   (lens/game! rom title)
   (lens/register! {:rom rom :name "Player" :fields player
                    :doc "Who you are, your hearts and lives, and what you're doing. Set the star timer and nothing can touch you for a while."})
   (lens/register! {:rom rom :name "Game" :fields game
                    :doc "The level, coins, cherries and mushrooms, and the timers for subspace and the stopwatch."})
-  (lens/register! {:rom rom :name "Things" :fields things
+  (lens/register! {:rom rom :name "Things" :fields things :objects nine-slots
                    :doc "The nine slots for enemies, vegetables, keys, potions and doors."}))
