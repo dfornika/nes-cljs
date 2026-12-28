@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Writing a lens – NES.cljs</title>
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="stylesheet" href="css/guide.css" type="text/css">
+  </head>
+  <!-- The examples here are checked by the tests (nes.inspect.guide-test):
+       <pre class="file"> is a whole lens file, <pre class="lens"> one lens,
+       <code class="field"> a field, and <code class="column"> one that can be
+       in a table. -->
+  <body>
+    <main>
+      <p><a href="./">← NES.cljs</a></p>
+      <h1>Writing a lens</h1>
+      <p class="lead">Tell NES.cljs where a game keeps things, and watch them, and change them, by name.</p>
+
+      <p>To the console, a game in progress is about two thousand numbers.
+        One of them is how many lives you have, but nothing says which. A
+        <b>lens</b> says. It's a list of names, each with the place to look and
+        how to read what's there, so that the Lens tab can show you
+        <code>tries-left: 20</code> where the memory only has
+        <code>$003F = $14</code>.</p>
+      <p>A lens is kept in a small text file. You don't need to know how to
+        program, and a file can't do any harm: it's only a description,
+        and there's nothing in it that runs.</p>
+
+      <nav>
+        <ol>
+          <li><a href="#first">Your first lens</a></li>
+          <li><a href="#finding">Finding where things are</a></li>
+          <li><a href="#more">Words, places and lists</a></li>
+          <li><a href="#file">What's in a file</a></li>
+          <li><a href="#fields">Every kind of field</a></li>
+          <li><a href="#tables">Tables: one row for each thing</a></li>
+          <li><a href="#rom">Looking in the cartridge</a></li>
+          <li><a href="#text">Text</a></li>
+          <li><a href="#objects">Things you can point at</a></li>
+          <li><a href="#wrong">If it isn't accepted</a></li>
+          <li><a href="#sharing">Sharing, and more examples</a></li>
+        </ol>
+      </nav>
+
+      <h2 id="first">Your first lens</h2>
+      <p>We'll use <b>Concentration Room</b>, a card-matching game that comes
+        with NES.cljs, so that you can follow along. (It has lenses already,
+        which is handy for checking our work.)</p>
+      <ol>
+        <li>In <a href="./" target="_blank">NES.cljs</a>, choose <b>Samples</b>,
+          then <b>Concentration Room</b>, and start a game.</li>
+        <li>Download this file:
+          <div class="example"><pre class="file" data-name="my-first.lens.edn">{:roms {"235a3396ef05e5a302d586a70a301fd7e651848b" "Concentration Room"}
+
+ :lenses
+ [{:name "My lens"
+   :doc "My very first."
+   :fields
+   [[:tries-left [:u8 0x003F]]]}]}</pre></div></li>
+        <li>In the <b>Lens</b> tab, scroll down to <b>Open a lens file…</b> and
+          choose it.</li>
+      </ol>
+      <p>There's now a button for <b>📄 My lens</b>, and it shows how many tries
+        you have left. Turn over two cards that don't match, and it goes down.
+        Click the number to change it: give yourself 99.</p>
+      <figure>
+        <img src="images/guide-first-lens.png" alt="The Lens tab, showing a lens called My lens with one field, tries-left, which is 20." width="720">
+      </figure>
+      <p>The line that does the work is this one:</p>
+      <div class="example"><pre>[:tries-left [:u8 0x003F]]</pre></div>
+      <p><code>:tries-left</code> is a name, which can be anything you like
+        (with a colon in front, and no spaces). <code>0x003F</code> is the
+        <b>address</b>: which of the console's bytes to look at.
+        <code>:u8</code> is how to read it: a plain number from 0 to 255. (A
+        byte has 8 bits, and u is for unsigned, meaning never below 0.)</p>
+      <div class="note"><b>Numbers with letters in them.</b> Addresses are
+        usually written in hexadecimal, which counts 0 to 9 and then A to F.
+        In a lens file those start with <code>0x</code>. Most other places write
+        <code>$003F</code> for the same thing, as the rest of NES.cljs does.
+        Ordinary numbers work too: <code>0x3F</code> is <code>63</code>.</div>
+      <p>To add to it, edit the file in any text editor, save it, and
+        open it again. It takes the place of the one before.</p>
+
+      <h3>For another game</h3>
+      <p>Load the game, and choose <b>Start a new one</b> in the Lens tab. The
+        file you get already says which game it's for, using the ROM's
+        <b>SHA-1</b>: a long number worked out from what's in it, which is
+        different for every game, and every version of a game.</p>
+
+      <h2 id="finding">Finding where things are</h2>
+      <h3>Somebody may have looked already</h3>
+      <p>Fans have mapped the memory of hundreds of games. Search for the
+        game's name and "RAM map";
+        <a href="https://datacrystal.tcrf.net/">Data Crystal</a>
+        has many of them. A line there like <code>$075A: lives</code> is a field:
+        <code class="field">[:u8 0x075A]</code>.</p>
+      <h3>Or watch for it yourself</h3>
+      <p>The <b>Memory</b> tab shows the numbers themselves, and any that change
+        flash yellow. Try finding the tries in Concentration Room:</p>
+      <ol>
+        <li>In the Memory tab, choose <b>Zero page</b>. That's the first 256
+          bytes, which are the quickest for the NES to get at, so most games
+          keep the important things there.</li>
+        <li>Turn over two cards that don't match, and watch for something that
+          changes just then, and not at other times. The tries go from 20 to 19,
+          which is <code>14</code> to <code>13</code> in hexadecimal.</li>
+        <li>Click a number you suspect. It joins the <b>watch list</b>, where
+          you can see it in decimal, and give it a label.</li>
+        <li>Test the idea. Put it in a lens, change the value, and see whether the
+          game agrees.</li>
+      </ol>
+      <p>Some things that help:</p>
+      <ul>
+        <li><b>Pause</b>, and then step a <b>frame</b> at a time, to see exactly
+          what changed when. <b>Rewind</b> lets you see it again.</li>
+        <li><b>⏺ Stop on write</b> beside a watched byte pauses the game the next
+          time anything's written there, so you can find out what does it.</li>
+        <li>Scores are often one digit to a byte, and lives are often one less than
+          what's on the screen.</li>
+        <li>Related things tend to be neighbours. If you've found how far across
+          something is, how far down is probably close by.</li>
+      </ul>
+
+      <h2 id="more">Words, places and lists</h2>
+      <p>A lens can have as many fields as you like, and a file as many lenses.
+        Here's one for the pointer in Concentration Room. It uses
+        <code>:struct</code>, for a few things kept side by side:</p>
+      <div class="example"><pre class="lens">{:name "My pointer"
+ :doc "Where the pointer is on the screen."
+ :fields
+ [[:pointer [:struct 0x0055 [:x :u8 :y :u8]]]
+  [:frame-counter [:u8 0x0010]]]}</pre></div>
+      <p>The bytes at <code>0x0055</code> and <code>0x0056</code> are how far across
+        and how far down it is, in pixels.</p>
+      <p>Often a number stands for something. <code>:enum</code> puts words to
+        them, as in this one from Super Mario Bros.:</p>
+      <div class="example"><pre class="lens">{:name "Power"
+ :fields
+ [[:power [:enum 0x0756 {0 "small" 1 "big" 2 "fiery"}]]]}</pre></div>
+      <p>In the Lens tab that's a menu, so you can pick <i>fiery</i> and save
+        yourself finding a flower.</p>
+      <p>And here are the cards on the table, which is an 8 × 8 grid with one byte
+        for each card. This is the whole file so far, with everything in it:</p>
+      <div class="example"><pre class="file" data-name="my-cards.lens.edn">;; My lenses for Concentration Room.
+{:roms {"235a3396ef05e5a302d586a70a301fd7e651848b" "Concentration Room"}
+
+ :lenses
+ [{:name "My lens"
+   :doc "The pointer, and how many tries are left."
+   :fields
+   [[:tries-left [:u8 0x003F]]
+    [:pointer [:struct 0x0055 [:x :u8 :y :u8]]]]}
+
+  {:name "My cards"
+   :doc "Every card on the table. (This is cheating.)"
+   :fields
+   [[:cards
+     [:table {:slots 64                        ; 64 places on the table
+              :in-use [:u8 0x0300]             ; is there a card in this one?
+              :empty #{[:range 0 0x7F] 0xFF}   ; not if it's one of these
+              :columns
+              [[:place [:slot]]                ; which place it is: 0 to 63
+               [:picture [:part 0x0300 0 6]]   ; the low 6 bits of the byte
+               [:face-up [:bit 0x0300 6]]]}]]]}]}</pre></div>
+      <figure>
+        <img src="images/guide-cards.png" alt="The Lens tab, showing the lens My cards: a table with a row for each card, giving its place, picture and whether it's face up." width="720">
+        <figcaption>Two cards with the same picture are a pair.</figcaption>
+      </figure>
+      <p>There's more about <code>:table</code> <a href="#tables">below</a>. It's
+        the one to use for enemies.</p>
+
+      <h2 id="file">What's in a file</h2>
+      <p>The format is <a href="https://github.com/edn-format/edn">EDN</a>, which
+        is how Clojure programmers write down data. There are only a few things to
+        know:</p>
+      <ul>
+        <li><code>{ }</code> holds pairs, a name and then what it's for:
+          <code>{0 "small" 1 "big"}</code>.</li>
+        <li><code>[ ]</code> holds things in order, <code>#{ }</code> things
+          in no order, and words for people go in <code>" "</code>.</li>
+        <li>Every bracket that's opened has to be closed.</li>
+        <li>Anything after a <code>;</code> is a comment, up to the end of the
+          line. It's a good place for how you worked something out.</li>
+        <li>Spaces and new lines are up to you.</li>
+      </ul>
+      <p>These are the parts of a lens file:</p>
+      <table class="fields">
+        <tr><td><code>:roms</code></td><td>The games it's for: a SHA-1 (the Cartridge
+          tab has it) and a name for each. Versions that keep things in the same
+          places can share a file.</td></tr>
+        <tr><td><code>:lenses</code></td><td>The lenses. Each has a
+          <code>:name</code>, its <code>:fields</code>, and if you like, a
+          <code>:doc</code>, which is shown above them.</td></tr>
+        <tr><td><code>:tables</code></td><td>Lists of names to use in more than one
+          place (optional).</td></tr>
+        <tr><td><code>:text-tables</code></td><td>The game's alphabet: see
+          <a href="#text">Text</a> (optional).</td></tr>
+      </table>
+      <p>A lens that's only right for some of the ROMs can have
+        <code>:only</code>, with a list of their SHA-1s. And with a name in
+        <code>:tables</code>, you can write the name in place of the list:</p>
+      <div class="example"><pre class="file" data-name="enemies.lens.edn">{:roms {"facee9c577a5262dbe33ac4930bb0b58c8c037f7" "Super Mario Bros."}
+
+ :tables
+ {:enemies {0x00 "green Koopa" 0x05 "Hammer Bro" 0x06 "Goomba" 0x0D "Piranha Plant"}}
+
+ :lenses
+ [{:name "My enemies"
+   :fields
+   [[:the-first [:enum 0x0016 :enemies]]
+    [:the-second [:enum 0x0017 :enemies]]]}]}</pre></div>
+      <p>If one of your lenses has the same name as one that comes with NES.cljs,
+        yours is used in its place for as long as your file's open. So to improve
+        one of ours, <b>Download</b> it, change it, and open it.</p>
+
+      <h2 id="fields">Every kind of field</h2>
+      <h3>Numbers</h3>
+      <p>One byte only goes up to 255, so games put bytes together, and
+        there's more than one way to do that.</p>
+      <table class="fields">
+        <tr><th>Example</th><th>What it is</th></tr>
+        <tr><td><code class="field">[:u8 0x075A]</code></td><td>One byte, 0 to 255.</td></tr>
+        <tr><td><code class="field">[:s8 0x0057]</code></td><td>One byte, -128 to 127. Speeds are often like this: below 0 is left, or up.</td></tr>
+        <tr><td><code class="field">[:u16 0x0020]</code></td><td>Two bytes, up to 65,535, the low one first (as the NES's processor likes them).</td></tr>
+        <tr><td><code class="field">[:u24 0x0020]</code></td><td>Three bytes, the low one first.</td></tr>
+        <tr><td><code class="field">[:u8.8 0x0020]</code></td><td>Two bytes: a fraction, then a whole number. For places and speeds finer than a pixel.</td></tr>
+        <tr><td><code class="field">[:s8.8 0x0020]</code></td><td>The same, and it can be below 0.</td></tr>
+        <tr><td><code class="field">[:u16.8 0x0020]</code></td><td>Three bytes: a fraction, then a two-byte number.</td></tr>
+        <tr><td><code class="field">[:digits 0x07DD 6]</code></td><td>Six bytes with a decimal digit in each. Very common for scores.</td></tr>
+        <tr><td><code class="field">[:digits-le 0x07DD 6]</code></td><td>The same, with the last digit first.</td></tr>
+        <tr><td><code class="field">[:bcd 0x0020 3]</code></td><td>Three bytes with two decimal digits in each (binary-coded decimal).</td></tr>
+        <tr><td><code class="field">[:bcd-le 0x0020 3]</code></td><td>The same, with the last two digits first.</td></tr>
+        <tr><td><code class="field">[:split 0x0086 0x006D]</code></td><td>A number whose bytes aren't side by side, the low one first. This is how far Mario is into the level.</td></tr>
+      </table>
+
+      <h3>Yes or no, and words</h3>
+      <table class="fields">
+        <tr><th>Example</th><th>What it is</th></tr>
+        <tr><td><code class="field">[:bool 0x0704]</code></td><td>Yes, unless the byte is 0.</td></tr>
+        <tr><td><code class="field">[:enum 0x0033 {1 "right" 2 "left"}]</code></td><td>A word for each number. Any that aren't in the list are shown as they are.</td></tr>
+        <tr><td><code class="field">[:enum 0x0033 {1 "right"} "left"]</code></td><td>The same, with a word for all the others.</td></tr>
+        <tr><td><code class="field">[:bit 0x0776 0]</code></td><td>One bit of a byte, as yes or no. Bits are numbered from 0, the lowest, to 7.</td></tr>
+        <tr><td><code class="field">[:bits 0x06FC {:right 0 :left 1 :a 7}]</code></td><td>Several bits of one byte, each with a name.</td></tr>
+        <tr><td><code class="field">[:flags 0x0101 {0 "dead" 2 "poisoned"} "fine"]</code></td><td>The names of the bits that are on, in words: "dead, poisoned". The last word is for when none are.</td></tr>
+        <tr><td><code class="field">[:part 0x0020 4 4]</code></td><td>Some of a byte's bits, as a number: here 4 of them, starting at bit 4. That's the high half of the byte.</td></tr>
+      </table>
+
+      <h3>Several at once</h3>
+      <table class="fields">
+        <tr><th>Example</th><th>What it is</th></tr>
+        <tr><td><code class="field">[:struct 0x0055 [:x :u8 :y :u8]]</code></td><td>Different things side by side, each with a name and a kind.</td></tr>
+        <tr><td><code class="field">[:array 0x0300 8 :u8]</code></td><td>Eight of the same kind of thing, side by side.</td></tr>
+        <tr><td><code class="field">[:array 0x0016 5 [:enum {5 "Hammer Bro" 6 "Goomba"}]]</code></td><td>The kind can have extras. Leave out the address, as the array has it.</td></tr>
+        <tr><td><code class="field">[:group [[:x [:u8 0x0086]] [:y [:u8 0x00CE]]]]</code></td><td>Any fields you like, from anywhere, shown together.</td></tr>
+      </table>
+
+      <h3>With a little arithmetic</h3>
+      <table class="fields">
+        <tr><th>Example</th><th>What it is</th></tr>
+        <tr><td><code class="field">[:adjust {:plus 1} [:u8 0x075F]]</code></td><td>For a number that's kept as one less than it's shown. There's also <code>:times</code> and <code>:divide</code>, and you can use all three: they're done in the order times, divide, plus.</td></tr>
+        <tr><td><code class="field">[:sum [[:u8 0x0020] [:u8 0x0021]]]</code></td><td>Fields added up.</td></tr>
+        <tr><td><code class="field">[:enum [:part 0x0020 0 2] {0 "up" 1 "down"}]</code></td><td><code>:enum</code> and <code>:part</code> can have another field where the address would be.</td></tr>
+      </table>
+      <p>Most of these can be changed by clicking them in the Lens tab. Sums, flags and
+        tables are only for looking at.</p>
+
+      <h2 id="tables">Tables: one row for each thing</h2>
+      <p>Most games have room for a fixed number of enemies, in numbered
+        <b>slots</b>. What's surprising is how they're laid out. You might
+        expect everything about the first enemy, then everything about the second.
+        Usually it's the other way about: what <i>kind</i> each enemy is, side by
+        side, and then how far <i>across</i> each one is, side by side. The NES's
+        processor finds that easier to step through.</p>
+      <p>A <code>:table</code> gathers it up again, one row to a slot. This one's
+        for Super Mario Bros.:</p>
+      <div class="example"><pre class="lens">{:name "Enemy table"
+ :fields
+ [[:enemies
+   [:table {:slots 6
+            :in-use [:u8 0x000F]
+            :columns [[:slot [:slot]]
+                      [:kind [:enum 0x0016 {0x06 "Goomba" 0x0D "Piranha Plant"}]]
+                      [:x [:split 0x0087 0x006E]]
+                      [:y [:u8 0x00CF]]]}]]]}</pre></div>
+      <p>The addresses are for slot 0. Slot 1's are one more, slot 2's two more,
+        and so on. These are the parts of a table:</p>
+      <table class="fields">
+        <tr><td><code>:slots 6</code></td><td>How many there are. <code>[1 6]</code> means only slots 1 to 6 (the addresses are still slot 0's).</td></tr>
+        <tr><td><code>:columns [...]</code></td><td>What to show about each: names and fields, as in a lens.</td></tr>
+        <tr><td><code>:in-use [:u8 0x000F]</code></td><td>A field that says whether there's anything in the slot. Where it's 0, the row's left out (optional).</td></tr>
+        <tr><td><code>:empty #{0xFF}</code></td><td>The values that mean a slot is empty, if it's not 0. <code>[:range 0 0x7F]</code> is all of the numbers from one to the other (optional).</td></tr>
+        <tr><td><code>:every 16</code></td><td>For a game that does keep everything about one enemy together: how many bytes on the next slot's are (optional).</td></tr>
+        <tr><td><code>:always #{0}</code></td><td>Slots to show even if they're empty (optional).</td></tr>
+      </table>
+      <p>Three kinds of field are only for the columns of a table:</p>
+      <table class="fields">
+        <tr><td><code class="column">[:slot]</code></td><td>Which slot it is.</td></tr>
+        <tr><td><code class="column">[:slot-bit 0x0040]</code></td><td>Yes or no, from a byte that has one bit for each slot.</td></tr>
+        <tr><td><code class="column">[:every 2 [:u16 0x0400]]</code></td><td>A column whose next slot is 2 bytes on, whatever the rest of the table does.</td></tr>
+      </table>
+      <p>And to only count the slots that are in use, put <code>:count</code> round a table:</p>
+      <div class="example"><pre class="lens">{:name "How many"
+ :fields
+ [[:enemies-about [:count [:table {:slots 6
+                                   :in-use [:u8 0x000F]
+                                   :columns [[:slot [:slot]]]}]]]]}</pre></div>
+
+      <h2 id="rom">Looking in the cartridge</h2>
+      <p>So far we've looked at the console's memory: addresses from
+        <code>0x0000</code> to <code>0x1FFF</code>, or <code>0x6000</code> to
+        <code>0x7FFF</code> for memory in the cartridge (where games with a battery
+        keep what they save). The game itself is in the cartridge's
+        <b>ROM</b>, and that has things worth seeing too: prices, how much damage
+        each weapon does, what the levels are made of.</p>
+      <p>Put <code>:rom</code> round any field to look there. The address is then
+        how far into the <code>.nes</code> file it is, as a hex editor would
+        show it, and as most ROM maps give it:</p>
+      <table class="fields">
+        <tr><td><code class="field">[:rom [:u8 0x038315]]</code></td><td>One byte. In Mega Man 2, it's the most energy you can have.</td></tr>
+        <tr><td><code class="field">[:rom [:array 0x02E952 14 :u8]]</code></td><td>Fourteen of them: how much damage a weapon does to each boss.</td></tr>
+      </table>
+      <p>Change one of these, and you've changed the game: a ROM hack, live.
+        It lasts until you load another ROM, and the Cartridge tab lets you download
+        what you've made. Versions of a game often differ here, even when they keep
+        things in the same places in memory.</p>
+
+      <h2 id="text">Text</h2>
+      <p>The NES has no alphabet of its own. Each game draws its letters as tiles,
+        and a letter's number is wherever the artist put it. So first
+        you have to say which number is which letter. Super Mario Bros. has 0 to 9,
+        then A to Z, from <code>0x00</code>:</p>
+      <div class="example"><pre class="file" data-name="letters.lens.edn">{:roms {"facee9c577a5262dbe33ac4930bb0b58c8c037f7" "Super Mario Bros."}
+
+ :tables
+ {:letters [:runs {0x00 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" 0x24 " " 0x28 "-"}]}
+
+ :text-tables
+ [{:name "My letters" :table :letters}]
+
+ :lenses
+ [{:name "Words"
+   :fields [[:on-the-screen [:screen-text :letters]]]}]}</pre></div>
+      <p><code>:runs</code> has where each run of letters starts, and then the
+        letters in order. The <b>Tiles</b> tab shows you every tile and
+        its number. With <code>:text-tables</code> as well, the
+        <b>Background</b> tab can use the letters too.</p>
+      <table class="fields">
+        <tr><td><code class="field">[:screen-text {0x0A "A" 0x0B "B"}]</code></td><td>All the text on the screen just now, a line at a time.</td></tr>
+        <tr><td><code class="field">[:text 0x0300 8 {0x0A "A" 0x0B "B"}]</code></td><td>Eight letters somewhere in memory, or with <code>:rom</code> round it, in the cartridge.</td></tr>
+      </table>
+
+      <h2 id="objects">Things you can point at</h2>
+      <p>In Super Mario Bros. 1, 2 and 3, you can tap an enemy on the screen, and
+        it stays as it is when you rewind. That comes from the lens too. Give one
+        <code>:objects</code> beside its <code>:fields</code>, and it works for
+        your game as well:</p>
+      <div class="example"><pre class="lens">{:name "Objects"
+ :fields [[:how-many [:count [:table {:slots 6 :in-use [:u8 0x000F] :columns [[:slot [:slot]]]}]]]]
+ :objects
+ {:slots  6
+  :in-use 0x000F                            ; not 0 when there's something in the slot
+  :type   [0x0016 {0x06 "Goomba"}]          ; what kind it is, and names for them
+  :x      {:low 0x0087 :high 0x006E}        ; how far across: the low byte, and the high
+  :y      {:low 0x00CF}                     ; how far down
+  :camera {:x {:low 0x071C :high 0x071A}}   ; how far the screen has scrolled
+  :box    [0 0 16 24]                       ; what it covers: right, down, width, height
+  :bytes  [0x000F 0x0016 0x001E 0x0058 0x006E 0x0087 0x00A0 0x00B6 0x00CF]}}</pre></div>
+      <p><code>:bytes</code> is every table that says something about an object, as
+        those are what gets kept when you rewind. If you miss some, that can be fun
+        too: something may come back facing the wrong way, or forget that it's
+        been squashed.</p>
+      <p>Leave out <code>:high</code> if the game has only one byte for a place, and
+        <code>:camera</code> if places are on the screen, not in the level. The
+        lenses for the three Mario games have a few more things for awkward cases,
+        such as knowing when a level is being loaded.</p>
+
+      <h2 id="wrong">If it isn't accepted</h2>
+      <p>NES.cljs checks a file before using any of it. If there's something it
+        doesn't understand, the Lens tab says which lens and which field, and the
+        file isn't used until that's fixed. (If you'd opened it before, the one from
+        before stays.) The usual reasons:</p>
+      <ul>
+        <li><b>It can't be read.</b> There's a bracket or a quotation mark missing,
+          or one too many. The message has the line where it got lost,
+          though the mistake may be a little before that.</li>
+        <li><b>A name isn't one it knows.</b> <code>:feilds</code>, say, in place of <code>:fields</code>.</li>
+        <li><b>The address isn't one it can look at.</b> Addresses from
+          <code>0x2000</code> to <code>0x5FFF</code> are the console's other chips,
+          where even looking can change what they do, and <code>0x8000</code> and up
+          is the ROM: use <a href="#rom"><code>:rom</code></a>.</li>
+        <li><b>Two fields have the same name.</b></li>
+      </ul>
+      <p>If it's accepted, but the lens isn't there, the file's for another game, or
+        another version of it. Check its SHA-1 against the one in the Cartridge
+        tab.</p>
+
+      <h2 id="sharing">Sharing, and more examples</h2>
+      <p>A lens file has none of the game in it, only where to look, so you can
+        share it freely. And you can open one from a stranger: it's read as
+        a description, checked, and never run. The files you open are kept in your
+        browser, not sent anywhere.</p>
+      <p>The lenses that come with NES.cljs are files just like yours, with notes on
+        how each thing was found:
+        <a href="https://github.com/dfornika/nes-cljs/tree/main/resources/nes/lenses">see
+        them all on GitHub</a>.
+        <a href="https://github.com/dfornika/nes-cljs/blob/main/resources/nes/lenses/croom.edn">Concentration
+        Room's</a> is a good one to read first. If you've made one that others might like,
+        send it in.</p>
+    </main>
+    <script>
+      // Buttons to copy each example, and to download the ones that are whole files
+      for (const pre of document.querySelectorAll('pre.file, pre.lens')) {
+        const buttons = document.createElement('div');
+        buttons.className = 'example-buttons';
+        const add = (label, action) => {
+          const b = document.createElement('button');
+          b.textContent = label;
+          b.onclick = () => action(b);
+          buttons.append(b);
+        };
+        if (pre.dataset.name) add('Download ' + pre.dataset.name, () => {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([pre.textContent + '\n'], {type: 'application/edn'}));
+          a.download = pre.dataset.name;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        });
+        add('Copy', b => navigator.clipboard.writeText(pre.textContent).then(() => {
+          b.textContent = 'Copied ✓';
+          setTimeout(() => { b.textContent = 'Copy'; }, 1500);
+        }));
+        pre.after(buttons);
+      }
+    </script>
+  </body>
+</html>

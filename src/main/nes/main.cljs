@@ -4,6 +4,7 @@
             [reagent.dom.client :as rdomc]
             [nes.ui.app :as app]
             [nes.app.input :as input]
+            [nes.app.lens-files :as lens-files]
             [nes.app.sound :as sound]
             ;; not used here, but loaded so it's ready at the REPL
             [nes.repl]
@@ -31,6 +32,7 @@
   []
   (input/install!)
   (sound/install!)
+  (lens-files/restore!)
   (render))
 
 (defn ^:export init

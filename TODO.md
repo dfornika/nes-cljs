@@ -50,7 +50,11 @@ committed to; pick whatever looks fun.
   `lens!` / `lenses` / `look` / `lens-source` at the REPL, Copy as EDN in the tab
 - [x] **Lenses as data files** – the bundled ones are `resources/nes/lenses/*.edn`, with no code in them, and
   a malli schema says what a file may have in it (`nes.inspect.lens-schema`, 2026-12-28)
-- [ ] **Open a lens file in the page** – checked against the schema first, so it can be anyone's
+- [x] **Open a lens file in the page** – checked against the schema first, so it can be anyone's; kept in the
+  browser; used in place of a built-in lens of the same name (`nes.app.lens-files`). The guide to writing them is
+  `resources/public/lenses.html`, and the tests check its examples (2026-12-28)
+- [ ] **Search the memory in the page** – "find the bytes that just went down", as `search` and `diff` do at the
+  REPL, for finding a lens's addresses without one
 - [ ] **Lens fields with notes** (e.g. "approximate") and units, shown in the Lens tab
 - [x] **Edit a lens value from the Lens tab** (RAM, or ROM: a live ROM hack; download the
   changed ROM from the Cartridge tab)
@@ -133,7 +137,7 @@ committed to; pick whatever looks fun.
   running game they carry on in the present, as Braid's do (2026-12-27)
 - [ ] **Things that don't rewind: follow-ups** – objects in other games' lenses (Zelda has slots
   too); what they make meanwhile (Birdo's eggs) isn't kept; the player as one; coins and blocks, which are background
-- [ ] **Lenses from a file** – open an EDN lens, only data, as names files are; it could also say what's
+- [ ] **Twists from a file** – a lens file (they can be opened now) could also say what's
   immune from the start, so a "twist" on a game can be shared
 - [ ] **Edit the past** (with the toolkit's hot-swap) – change a game's code, replay the last few
   seconds of buttons with it, and see the old path beside the new

@@ -5,8 +5,12 @@
             [nes.ui.breakpoints :refer [stop-on-write-button]]
             [nes.app.console :as console]
             [nes.app.current :as current]
+            [nes.app.lens-files :as lens-files]
+            [nes.app.loading :as loading]
             [zeropage.disasm :refer [hex]]
             [nes.inspect.lens :as lens]
+            [nes.inspect.lens-file :as lens-file]
+            [nes.ui.components :as c]
             [nes.ui.memory :as memory-view]
             [nes.inspect.snapshot :as snapshot]
             [nes.app.state :refer [db dev-tools]]))
@@ -254,12 +258,6 @@
 
 ;; ---------------------------------------------------------------------------
 
-(def ^:private example
-  "(lens! \"Player\"
-  {:lives  [:u8 0x075A]
-   :score  [:digits 0x07DD 6]
-   :player [:struct 0x0086 [:x :u8 :y :u8]]})")
-
 (defn- borrow
   "For a ROM we don't recognise: use the lenses of a game we do."
   []
@@ -279,6 +277,10 @@
    ", and this file is something else, so some may be wrong. "
    [:button {:on-click #(swap! db update :rom dissoc :treat-as)} "Stop using them"]])
 
+(defn- guide-link [& words]
+  ;; (in a tab of its own, as leaving this page would end the game)
+  (into [:a {:href "lenses.html" :target "_blank"}] words))
+
 (defn- no-lens [{:keys [sha1]}]
   [:div {:style {:font-size "14px" :background "#f6f8fa" :border "1px solid #d0d7de"
                  :border-radius "6px" :padding "8px 12px" :margin-bottom "12px"}}
@@ -289,15 +291,11 @@
    [:p "Games are recognised by their contents, not the file's name, and this file's (its SHA-1 is "
     [:code {:style {:word-break "break-all"}} sha1] ") aren't ones we know."]
    [borrow]
-   [:p "Find the addresses from the REPL with " [:code "snap"] ", "
-    [:code "diff"] " and " [:code "search"] " (see " [:code "nes.repl"] "), then try a lens out:"]
-   [:pre {:style {:background "white" :padding "8px" :font-size "12px" :margin "0 0 8px"}} example]
-   [:p {:style (merge muted {:margin-bottom 0})}
-    "It appears here straight away; run it again to change it. "
-    [:code "(lens-source)"] " prints it as a lens file to keep. Field types are listed in "
-    [:code "nes.inspect.lens"] "; the files in " [:code "resources/nes/lenses"] " are examples."]])
+   [:p {:style {:margin-bottom 0}}
+    "Or you can write one: \"Start a new one\", below, gives you a file that's already for this game, and "
+    [guide-link "the guide"] " explains what to put in it."]])
 
-(defn- copy-button [text]
+(defn- copy-button [_]
   (let [copied? (r/atom false)]
     (fn [text]
       [:button {:title "Copy this lens as a lens file (EDN)"
@@ -308,23 +306,83 @@
                                          (js/setTimeout #(reset! copied? false) 1500)))))}
        (if @copied? "Copied ✓" "Copy as EDN")])))
 
+(def ^:private box
+  {:font-size "14px" :border "1px solid #d0d7de" :border-radius "6px" :padding "8px 12px"})
+
+(defn- into-view! [^js el]
+  (some-> el (.scrollIntoView #js {:block "nearest"})))
+
+(defn- refused
+  "What's wrong with a lens file that isn't being used."
+  []
+  (when-let [{:keys [name problems before?]} @lens-files/refused]
+    [c/callout {:kind :error :class "lens-refused" :ref into-view!
+                :style {:margin-top "10px" :font-size "14px"}}
+     [:div {:style {:display "flex" :justify-content "space-between" :gap "12px"}}
+      [:b {:style {:overflow-wrap "anywhere"}} name " isn't being used"]
+      [:button {:on-click #(do (lens-files/dismiss!) (swap! db assoc :error nil)) :aria-label "Dismiss"} "×"]]
+     (into [:ul {:style {:margin "6px 0" :padding-left "20px" :overflow-wrap "anywhere"}}]
+           (for [p problems] [:li p]))
+     [:div "Fix it and open it again."
+      (when before? " Until then, the one you opened before is still in use.")
+      " " [guide-link "The guide"] " has what each kind of field needs."]]))
+
+(defn- files
+  "Lens files of the user's own: which are open, and buttons to open and
+  start one."
+  []
+  (let [{:keys [sha1 name] :as rom} (:rom @db)
+        opened @lens-files/opened]
+    [:div {:class "lens-files" :style (merge box {:margin-top "20px"})}
+     [:div {:style {:display "flex" :gap "6px 8px" :flex-wrap "wrap" :align-items "center"}}
+      [:b {:style {:margin-right "4px"}} "Lens files"]
+      [c/file-button {:accept ".edn"
+                      :title "A lens file (.edn), yours or somebody else's. They're only data: opening one never runs any code."
+                      :on-files loading/load-files!}
+       "Open a lens file…"]
+      (when sha1
+        [:button {:title "Download a small lens file for this game, to fill in"
+                  :on-click #(lens-files/download! (lens-files/file-name-for name)
+                                                   (lens-file/starter sha1 (.replace name (js/RegExp. "\\.nes$" "i") "")))}
+         "Start a new one"])
+      [guide-link "How to write a lens"]]
+     [refused]
+     (when (seq opened)
+       [:ul {:style {:list-style "none" :margin "10px 0 0" :padding 0}}
+        (for [{:keys [name roms] :as entry} opened]
+          ^{:key name}
+          [:li {:style {:display "flex" :gap "8px" :align-items "baseline" :padding "3px 0"}}
+           [:button {:on-click #(lens-files/close! name) :aria-label (str "Close " name)
+                     :title "Stop using this file (it isn't deleted from your computer)"} "×"]
+           [:span {:style {:overflow-wrap "anywhere"}}
+            [:code name] " "
+            [:span {:style muted}
+             (if (lens-files/fits? entry)
+               "in use"
+               (str "for " (.join (into-array (distinct (vals roms))) ", ")
+                    (if rom ", not this game" ", when you load it")))]]])])
+     [:p {:style (merge muted {:font-size "13px" :margin "8px 0 0"})}
+      "To change a lens, download it, edit the file, and open it here again. "
+      "The files you open stay in this browser, and are here on your next visit."]]))
+
 (defn- picker [lenses current]
   [:div {:style {:display "flex" :gap "6px" :flex-wrap "wrap" :margin-bottom "8px"}}
-   (for [{:keys [name matched-by]} lenses
+   (for [{:keys [name matched-by file]} lenses
          :let [on? (= name current)]]
      ^{:key name}
      [:button {:on-click #(swap! db assoc :lens-name name)
-               :title (case matched-by
-                        :sha1 "For this game (matched by its SHA-1)"
-                        :file-name "For this game (matched by file name)"
-                        :borrowed "For another version of this game"
-                        :any "For every game")
+               :title (str (case matched-by
+                             :sha1 "For this game (matched by its SHA-1)"
+                             :file-name "For this game (matched by file name)"
+                             :borrowed "For another version of this game"
+                             :any "For every game")
+                           (when file (str ", from " file)))
                :style {:border-radius "12px" :padding "2px 12px" :cursor "pointer"
                        :border (if on? "1px solid #0969da" "1px solid #d0d7de")
                        :background (if on? "#ddf4ff" "white")
                        :color (if (= matched-by :any) "#57606a" "#24292f")
                        :font-weight (when on? "bold")}}
-      name])])
+      (when file "📄 ") name])])
 
 (defn- wide?
   "Values shown as a table get a row of their own, the full width."
@@ -364,12 +422,13 @@
     (if-let [e (current/emulator-instance)]
       (let [lenses (lens/lenses-for rom)
             own? (some #(not= :any (:matched-by %)) lenses)
-            {:keys [name doc fields matched-by] :as current}
+            {:keys [name doc fields matched-by file] :as current}
             (or (some #(when (= (:lens-name @db) (:name %)) %) lenses)
                 (first lenses))
             s (snapshot/capture e)
             values (lens/interpret fields s)
-            changed (track-changes tick name values)]
+            changed (track-changes tick name values)
+            source #(lens/source current (:sha1 rom) (.replace (:name rom) (js/RegExp. "\\.nes$" "i") ""))]
         [:div
          (when-not own? [no-lens rom])
          (when (some #(= :borrowed (:matched-by %)) lenses) [borrowed rom])
@@ -377,15 +436,22 @@
                         :gap "12px" :flex-wrap "wrap"}}
           [picker lenses name]
           [:div {:style {:display "flex" :gap "6px"}}
-           [copy-button (lens/source current (:sha1 rom))]
+           [copy-button (source)]
+           [:button {:title "Download this lens as a lens file, to change or to share"
+                     :on-click #(lens-files/download! (lens-files/file-name-for name) (source))}
+            "Download"]
            (when portal
              [:button {:on-click #(tap> values) :title "Send these values to tap> (Portal)"}
               "tap> values"])]]
          [:p {:style (merge muted {:margin "0 0 8px" :font-size "13px"})}
           (when doc [:span doc " "])
+          (when file [:span "From your file " [:code file] ". "])
           (case matched-by
             :file-name "(Matched by file name: copy it as a lens file to match by the ROM's hash instead.) "
             nil)
           "Values that just changed are highlighted."]
-         [fields-table fields values changed]])
-      [:p {:style muted} "Load a ROM to see its lenses."])))
+         [fields-table fields values changed]
+         [files]])
+      [:div
+       [:p {:style muted} "Load a ROM to see its lenses."]
+       [files]])))

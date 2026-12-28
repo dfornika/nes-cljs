@@ -26,7 +26,6 @@
          {:data-component component-name
           :style (merge (:style attrs) (:style opts))}))
 
-
 (def ^:private callout-colors
   {:info    {:background-color "#ddf4ff" :border-color "#54aeff"}
    :success {:background-color "#dafbe1" :border-color "#4ac26b"}
@@ -45,3 +44,22 @@
                                             :border-radius "4px"}
                                            (get callout-colors kind (:info callout-colors)))})]
           children)))
+
+(defn file-button
+  "A button that opens the file chooser, through a hidden file input, and
+  calls `on-files` with the browser Files that were chosen. `accept` says which
+  kinds, as in HTML: \".nes,.zip\"."
+  [_ _]
+  (let [input (atom nil)]
+    (fn [{:keys [accept title on-files]} label]
+      [:<>
+       [:button {:on-click #(some-> ^js @input (.click)) :title title} label]
+       [:input {:type "file"
+                :multiple true
+                :accept accept
+                :ref #(reset! input %)
+                :style {:display "none"}
+                :on-change (fn [^js e]
+                             (on-files (array-seq (js/Array.from (.. e -target -files))))
+                             ;; so choosing the same file again still fires
+                             (set! (.. e -target -value) ""))}]])))

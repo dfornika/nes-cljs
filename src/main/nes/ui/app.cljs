@@ -94,25 +94,6 @@
    {:id "pad"    :about "Input: Left and Right on the D-pad step through colors."}
    {:id "sprite" :about "Something to move: a ball you steer with the D-pad."}])
 
-(defn- file-button
-  "A button that opens the file chooser, through a hidden file input."
-  []
-  (let [input (atom nil)]
-    (fn []
-      [:<>
-       [:button {:on-click #(some-> ^js @input (.click))
-                 :title "A .nes file (or a .zip with one inside). If the game has a names file (.debug.edn), choose both, and the Lens and CPU tabs can use its names."}
-        "Open ROM…"]
-       [:input {:type "file"
-                :multiple true
-                :accept ".nes,.zip,.gz,.edn"
-                :ref #(reset! input %)
-                :style {:display "none"}
-                :on-change (fn [^js e]
-                             (loading/load-files! (array-seq (js/Array.from (.. e -target -files))))
-                             ;; so choosing the same file again still fires
-                             (set! (.. e -target -value) ""))}]])))
-
 (defn- hold-button
   "A button that goes through time for as long as it's held."
   [way label title enabled?]
@@ -465,7 +446,10 @@
         can-fill? (.-fullscreenEnabled js/document)]
     [:header {:class "app-header"}
      [logo {:height (if theater? 40 52)}]
-     [file-button]
+     [c/file-button {:accept ".nes,.zip,.gz,.edn"
+                     :title "A .nes file (or a .zip with one inside). If the game has a names file (.debug.edn), choose both, and the Lens and CPU tabs can use its names. Lens files (.edn) can be opened here too."
+                     :on-files loading/load-files!}
+      "Open ROM…"]
      [:button {:popover-target "samples-menu"} "Samples ▾"]
      [popover "samples-menu" [samples]]
      (when rom
