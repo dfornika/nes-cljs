@@ -17,6 +17,7 @@
             [nes.app.checking :as checking]
             [nes.app.current :as current]
             [nes.app.pace :as pace]
+            [nes.app.performance :as performance]
             [nes.app.rewind :as rewind]
             [nes.app.rewind.immune :as immune]
             [nes.app.screen :as screen]
@@ -350,7 +351,10 @@
     (try
       (when-let [poll @input-poller] (poll))
       (let [held (rewind/speed ts (not @travel))
-            still (fn [] (swap! clock assoc :last-ts nil :behind-ms 0) (schedule!))]
+            still (fn []
+                    (performance/start-again!)
+                    (swap! clock assoc :last-ts nil :behind-ms 0)
+                    (schedule!))]
         (cond
           (and (not (zero? held))
                (or @travel (neg? held))
@@ -379,12 +383,16 @@
         elapsed (* s (if last-ts (- ts last-ts) frame-ms))
         behind (min (+ behind-ms elapsed) (* max-frames-per-tick (max 1 s) frame-ms))
         frames (js/Math.floor (/ behind frame-ms))
-        e (current/emulator-instance)]
+        e (current/emulator-instance)
+        times #js []]                   ; how long each frame took, in ms
+    (when-not last-ts (performance/start-again!))
     (if-let [hit (loop [n frames]
                    (when (pos? n)
-                     (or (run-frame! e)
-                         (when (checking/check-frame!) :differs)
-                         (recur (dec n)))))]
+                     (let [t (js/performance.now)]
+                       (or (run-frame! e)
+                           (when (checking/check-frame!) :differs)
+                           (do (.push times (- (js/performance.now) t))
+                               (recur (dec n)))))))]
       (if (= hit :differs) (stop-at-difference!) (stop-at-breakpoint! hit))
       (do
         (when (and (pos? frames) (drawn-over?))
@@ -393,6 +401,7 @@
           (reset! last-inspect ts)
           (refresh-inspectors!))
         (when-not @hurrying? (watch-pace! ts frames))
+        (performance/note! ts times)
         (swap! clock assoc :last-ts ts :behind-ms (- behind (* frames frame-ms)))
         (schedule!)))))
 

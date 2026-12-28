@@ -90,18 +90,35 @@ html, body, #app {
     min-height: 0;
 }
 
-/* While rewinding or fast-forwarding: how fast */
-.time-notice {
+/* Labels in the corners of the picture: paused, how fast we're rewinding,
+   how the emulator is doing */
+.screen-corner {
     position: absolute;
     top: 8px;
-    left: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+}
+.screen-corner.left { left: 8px; align-items: flex-start; }
+.screen-corner.right { right: 8px; align-items: flex-end; }
+.screen-label {
     padding: 2px 8px;
     border-radius: 4px;
     background: rgba(0, 0, 0, 0.6);
     color: white;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    pointer-events: none;
+    font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+}
+.performance { border-spacing: 0; padding: 4px 8px; }
+.performance th { font-weight: normal; text-align: left; padding: 0 10px 0 0; color: #c9d1d9; }
+.performance td { text-align: right; padding: 0; min-width: 8ch; }
+@media (max-width: 600px) {
+    /* (the picture's small, so cover less of it) */
+    .screen-corner { top: 4px; }
+    .screen-corner.left { left: 4px; }
+    .screen-corner.right { right: 4px; }
+    .screen-label { font-size: 10px; padding: 1px 6px; }
+    .performance { padding: 2px 6px; line-height: 1.25; }
 }
 
 .console-buttons {
