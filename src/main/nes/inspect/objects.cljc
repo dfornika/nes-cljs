@@ -111,12 +111,14 @@
 ;; `:away?`, and `:values` has the last we saw of it. But in another level,
 ;; it's left behind.
 
-(defn- playing?
+(defn playing?
   "Is a level being played, as opposed to loaded?"
   [{:keys [playing]} s]
   (or (nil? playing) (= (snapshot/cpu-byte s (first playing)) (second playing))))
 
-(defn- which-level [{:keys [level]} s]
+(defn which-level
+  "Which level it is, as a value to compare with another."
+  [{:keys [level]} s]
   (mapv #(snapshot/cpu-byte s %) level))
 
 (defn- seen
@@ -154,12 +156,3 @@
                        there? (assoc out slot (seen spec s slot object))
                        :else (assoc out slot (assoc object :gone? true :values (values spec s slot))))))
                  {} chosen))))
-
-(defn put-back
-  "The same, when `s` isn't what the game did next but another moment, with
-  the `:values` of those in `chosen` put into it. (If it's in another level,
-  they've come along.)"
-  [spec s chosen]
-  (if (playing? spec s)
-    (update-vals chosen #(-> % (dissoc :away?) (assoc :level (which-level spec s))))
-    chosen))

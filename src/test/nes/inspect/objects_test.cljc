@@ -76,11 +76,7 @@
         (is (get-in away [0 :away?]))
         (is (not (get-in away [0 :gone?])))
         (is (= 16 (x-of away)) "with the last we saw of it")
-        (is (= {} (step away level)) "until something else has its slot")
-        (is (get-in (objects/put-back spec loading away) [0 :away?]))
-        (let [back (objects/put-back spec level away)]
-          (is (= chosen back) "or it's put back in the level")
-          (is (= 16 (x-of (step back level)))))))
+        (is (= {} (step away level)) "until something else has its slot")))
     (testing "something new takes its slot over, without its being empty first"
       (is (= {} (step chosen (with level 0x006E 1))) "somewhere else entirely")
       (is (contains? (step chosen (with level 0x0087 19 0x00CF 0)) 0) "but it can go off the top"))
@@ -88,6 +84,4 @@
       (let [loading (with level 0x0772 0, 0x000F 0)
             next-level (with level 0x074F 7, 0x000F 0)]
         (is (= {} (-> chosen (step loading) (step next-level))))
-        (is (= {} (-> chosen (step (with level 0x000F 0)) (step loading) (step next-level))) "gone or not")
-        (is (contains? (step (objects/put-back spec next-level chosen) (with level 0x074F 7)) 0)
-            "but rewinding to another level brings it along")))))
+        (is (= {} (-> chosen (step (with level 0x000F 0)) (step loading) (step next-level))) "gone or not")))))

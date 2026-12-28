@@ -123,7 +123,7 @@ committed to; pick whatever looks fun.
 - [ ] **Rewind follow-ups** – sound, played backwards; a timeline to drag; a gamepad with a different layout;
   the toolkit's hot-swap should call `rewind/clear!` (or `jumped!`), as the variables may have moved
 - [x] **Things that don't rewind** – as in *Braid*: while paused, tap an enemy, and it stays as it is now
-  when the rest goes back (`nes.app.immune`). A lens says where a game keeps its objects, as data (`:objects`,
+  when the rest goes back (`nes.app.rewind.immune`). A lens says where a game keeps its objects, as data (`:objects`,
   see `nes.inspect.objects`): Super Mario Bros. so far (2026-12-27)
 - [ ] **Things that don't rewind: follow-ups** – objects in other games' lenses (SMB3 and Zelda have slots
   too); let them carry on in the present while the rest goes back, as Braid's do, instead of standing

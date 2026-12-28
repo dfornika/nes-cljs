@@ -26,7 +26,7 @@
   ## What doesn't go back
 
   `move!` can be told to keep some of the game's memory as it is now
-  (nes.app.immune says which): it's put back after the rest has moved. The
+  (nes.app.rewind.immune says which): it's put back after the rest has moved. The
   history isn't changed by that until the game plays on, and then only the
   moment it plays on from. To see it on the screen takes one more frame of
   running: a game works out in one frame the sprites that the PPU draws in

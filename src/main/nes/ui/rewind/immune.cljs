@@ -1,9 +1,9 @@
-(ns nes.ui.immune
-  "Choosing what doesn't rewind (nes.app.immune): while the game's paused,
+(ns nes.ui.rewind.immune
+  "Choosing what doesn't rewind (nes.app.rewind.immune): while the game's paused,
   outlines round its objects, to click or tap, and a line under the screen
   that says what's been chosen."
   (:require [nes.app.current :as current]
-            [nes.app.immune :as immune]
+            [nes.app.rewind.immune :as immune]
             [nes.app.screen :as screen]
             [nes.app.state :refer [db]]))
 

@@ -1,4 +1,4 @@
-(ns nes.app.immune
+(ns nes.app.rewind.immune
   "Things that don't rewind, as in the game Braid. Choose some of the game's
   objects (nes.inspect.objects), and when everything else goes back in time
   (nes.app.rewind) they stay as they are now: where they are, how fast
@@ -59,8 +59,17 @@
   []
   (into [] (mapcat :values) (vals @chosen)))
 
+(defn put-back
+  "What `chosen` is once the game has gone to another moment, `s`, and their
+  `:values` have been put into it. They're there again, if they were away. If
+  it's in another level, they've come along."
+  [spec s chosen]
+  (if (objects/playing? spec s)
+    (update-vals chosen #(-> % (dissoc :away?) (assoc :level (objects/which-level spec s))))
+    chosen))
+
 (defn moved!
   "`e` has gone to another moment, and what's in `keeping` was put there."
   [e]
   (when (seq @chosen)
-    (reset! chosen (objects/put-back (spec) (snapshot/live e) @chosen))))
+    (reset! chosen (put-back (spec) (snapshot/live e) @chosen))))
