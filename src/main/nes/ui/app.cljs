@@ -143,10 +143,10 @@
         loaded? (contains? #{:running :paused :crashed} status)]
     [:div {:style {:display "flex" :gap "8px" :align-items "center" :flex-wrap "wrap"}}
      [hold-button :back "◀◀ Rewind"
-      "Hold to go back, up to a minute; longer is faster. Let go to play on from there (or while paused, to stay there). Also the R key, or L2 on a gamepad: how far you press it sets the speed."
+      "Hold to go back, up to a minute; longer is faster. If you go too far, ▶▶ comes forward again. Let go of both to play on from there (or while paused, to stay there). Also the R key, or L2 on a gamepad: how far you press it sets the speed."
       (rewind/available? (current/emulator-instance))]
      [hold-button :forward "▶▶"
-      "Hold to fast-forward. While paused, goes forward again through what you've rewound. Also the F key, or R2 on a gamepad."
+      "Hold to fast-forward. While rewinding or paused, goes forward again through what you've rewound. Also the F key, or R2 on a gamepad."
       loaded?]
      (if (= status :running)
        [:button {:on-click console/pause!} "Pause"]
@@ -228,7 +228,7 @@
            [:div {:style {:position "absolute" :top "8px" :right "8px"
                           :background "rgba(0,0,0,0.6)" :color "white"
                           :padding "2px 8px" :border-radius "4px" :font-size "12px"}}
-            "PAUSED"])]))))
+            "EMULATOR PAUSED"])]))))
 
 (defn- kb [s]
   [:kbd {:style {:font-family "ui-monospace, Menlo, Consolas, monospace"
@@ -264,7 +264,7 @@
                                  ^{:key i} [:span "player " (inc i) ": " [:span {:style {:color "#57606a"}} id]]))])
       [:div {:style {:color "#57606a" :margin-top "4px"}}
        "Face buttons: right/top = A, bottom/left = B, like the NES pad. D-pad or left stick to move. "
-       "L2 rewinds and R2 fast-forwards (or while paused, goes back and forward): the further you press, the faster."]]]))
+       "L2 rewinds, and R2 comes forward again if you go too far; let go of both to play on. Otherwise R2 fast-forwards. The further you press, the faster."]]]))
 
 (defn- hex [n width]
   (str "$" (.padStart (.toUpperCase (.toString n 16)) width "0")))

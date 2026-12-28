@@ -52,11 +52,14 @@
 ;; Keyboard
 
 (defn- typing?
-  "True if the user is typing into a text box, where keys shouldn't
-  control the game."
+  "True if the user is typing into a text box, or something else that uses the
+  keys itself, so that they shouldn't control the game. (A checkbox that's
+  just been clicked still has the keyboard, but has no use for it.)"
   [^js e]
-  (let [tag (some-> e .-target .-tagName)]
-    (contains? #{"INPUT" "TEXTAREA" "SELECT"} tag)))
+  (let [^js target (.-target e)
+        tag (some-> target .-tagName)]
+    (and (contains? #{"INPUT" "TEXTAREA" "SELECT"} tag)
+         (not (contains? #{"checkbox" "radio" "button" "file"} (.-type target))))))
 
 (defn- on-rewind-key [^js e down?]
   (when-let [way (rewind-keys (.-code e))]

@@ -17,6 +17,9 @@
 ;; nes.inspect.objects/choose and /follow say about it
 (defonce chosen (r/atom {}))
 
+;; Are all the objects outlined, to choose from? (It can stay on while playing)
+(defonce choosing? (r/atom false))
+
 (defn clear! "Nothing is immune." [] (reset! chosen {}))
 
 (defn- spec [] (objects/objects-for (:rom @db)))
@@ -26,6 +29,11 @@
   the game can be rewound."
   [e]
   (and (some? e) (satisfies? emu/SaveState e) (some? (spec))))
+
+(defn shown?
+  "Is anything outlined on the screen?"
+  []
+  (or @choosing? (seq @chosen)))
 
 (defn on-screen
   "The objects on the screen now (see nes.inspect.objects/on-screen)."

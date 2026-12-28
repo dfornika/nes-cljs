@@ -48,15 +48,17 @@
 (defn speed
   "The speed for what's being pressed, or 0 for nothing.
 
-    :back :forward  what's pressed each way: nil, {:depth 0-1} for a trigger
-                    or {:since ms} for a key. Back wins over forward.
+    :back :forward  what's pressed each way: nil, or {:since ms}, with
+                    :depth 0-1 as well for a trigger. If it's both, the one
+                    pressed last counts: so with one held you can press the
+                    other to turn round, and let go of it to turn back.
     now             the time, in the same ms
-    live?           is the game running? Then forward means playing on
+    live?           is the game playing? Then forward means playing on
                     faster, rather than through frames already played."
   [{:keys [back forward]} now live?]
   (let [of (fn [{:keys [depth since]} live?]
              (if depth (trigger-speed depth live?) (held-speed (- now since) live?)))]
     (cond
-      back (- (of back false))
+      (and back (not (and forward (> (:since forward) (:since back))))) (- (of back false))
       forward (of forward live?)
       :else 0)))

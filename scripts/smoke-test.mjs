@@ -226,6 +226,16 @@ try {
     await page.keyboard.up('ArrowRight');
     check(true, 'letting go plays on from there');
 
+    // a checkbox that's just been clicked doesn't keep the keys to itself
+    const overlay = page.locator('.overlay-chooser input').first();
+    await overlay.click();
+    await page.keyboard.down('r');
+    await until(async () => (await notice()).startsWith('◀◀'));
+    await page.keyboard.up('r');
+    await until(gone);
+    await overlay.click();
+    check(true, 'the keys still work after clicking a checkbox');
+
     // the button on the page
     const button = await page.locator('button:text-is("◀◀ Rewind")').boundingBox();
     const c2 = await camera();
@@ -260,6 +270,23 @@ try {
     await until(gone);
     check(await page.locator('button:text-is("Run")').isEnabled(), 'R2 goes forward again, and the game stays paused');
     await page.click('button:text-is("Run")');
+
+    // while it runs: back, forward again with both held, and back once R2 is
+    // let go; then from one to the other with neither held for a moment
+    await squeeze(6, 0.8);
+    await until(async () => await back() > 1);
+    await squeeze(7, 0.4);
+    const b1 = await until(async () => (await notice()).startsWith('▶▶') && await back());
+    await until(async () => await back() < b1 - 0.2);
+    await squeeze(7, 0);
+    await until(async () => (await notice()).startsWith('◀◀'));
+    await page.evaluate(() => { window.pad.buttons[6] = {pressed: false, value: 0};
+                                setTimeout(() => { window.pad.buttons[7] = {pressed: true, value: 0.4}; }, 80); });
+    await until(async () => (await notice()).startsWith('▶▶') && await back() > 0);
+    await squeeze(7, 0);
+    await until(gone);
+    check(await page.locator('button:text-is("Pause")').isEnabled(), 'L2 and R2 go back and forth without pausing, and then it plays on');
+
     await squeeze(7, 1);
     await until(async () => await speed() === 4);
     await squeeze(7, 0);

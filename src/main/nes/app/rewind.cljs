@@ -154,8 +154,8 @@
 ;; ---------------------------------------------------------------------------
 ;; What's pressed
 
-;; {:keys {[source way] since-ms}, :triggers {way depth}}; a way is :back or
-;; :forward
+;; {:keys {[source way] since-ms}, :triggers {way {:depth :since}}}; a way is
+;; :back or :forward
 (defonce ^:private pressed (atom {}))
 
 (defn press!
@@ -171,10 +171,14 @@
              :else (assoc ks [source way] (js/performance.now))))))
 
 (defn squeeze!
-  "How far the gamepad's triggers are pressed: {:back 0-1 :forward 0-1}."
+  "How far the gamepad's triggers are pressed: {:back 0-1 :forward 0-1}, or
+  nil for one that isn't."
   [depths]
-  (when (not= depths (:triggers @pressed))
-    (swap! pressed assoc :triggers depths)))
+  (let [before (:triggers @pressed)
+        now (into {} (for [[way depth] depths :when depth]
+                       [way {:depth depth :since (or (get-in before [way :since]) (js/performance.now))}]))]
+    (when (not= now before)
+      (swap! pressed assoc :triggers now))))
 
 (defn let-go! [] (reset! pressed {}))
 
@@ -183,8 +187,7 @@
   [now live?]
   (let [{ks :keys triggers :triggers} @pressed
         control (fn [way]
-                  (if-let [d (get triggers way)]
-                    {:depth d}
-                    (when-let [times (seq (for [[[_ w] t] ks :when (= w way)] t))]
-                      {:since (apply min times)})))]
+                  (or (get triggers way)
+                      (when-let [times (seq (for [[[_ w] t] ks :when (= w way)] t))]
+                        {:since (apply min times)})))]
     (shuttle/speed {:back (control :back) :forward (control :forward)} now live?)))
