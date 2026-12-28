@@ -136,7 +136,7 @@
    :x {:low 0x0087 :high 0x006E}
    :y {:low 0x00CF}
    :camera {:x {:low 0x071C :high 0x071A}}
-   :playing [0x0772 3]
+   :playing [[0x0772 #{3}]]
    :level [0x075F 0x074E 0x074F]                     ; the world, and which of its kind the area is
    :box [0 0 16 24]
    ;; Long lifts are shorter in castles and in the second quest, which the

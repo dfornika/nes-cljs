@@ -1,6 +1,8 @@
 (ns nes.inspect.objects-test
   (:require [clojure.test :refer [deftest is testing]]
             [nes.inspect.lenses.smb :as smb]
+            [nes.inspect.lenses.smb2 :as smb2]
+            [nes.inspect.lenses.smb3 :as smb3]
             [nes.inspect.objects :as objects]))
 
 (defn- ram-with [addr-values]
@@ -85,3 +87,33 @@
             next-level (with level 0x074F 7, 0x000F 0)]
         (is (= {} (-> chosen (step loading) (step next-level))))
         (is (= {} (-> chosen (step (with level 0x000F 0)) (step loading) (step next-level))) "gone or not")))))
+
+(deftest every-description-makes-sense
+  (doseq [[game sha1 spec] [["1" smb/sha1 smb/objects]
+                            ["2" smb2/sha1 smb2/nine-slots] ["2, rev 1" smb2/rev-1-sha1 smb2/nine-slots]
+                            ["3" smb3/sha1 smb3/eight-slots] ["3, rev 1" smb3/rev-1-sha1 smb3/eight-slots]]
+          :let [{:keys [slots in-use type x y bytes]} spec
+                each (map #(objects/addresses spec %) (range slots))]]
+    (testing (str "Super Mario Bros. " game)
+      (is (= spec (objects/objects-for {:sha1 sha1})))
+      (is (every? #(or (< 0 % 0x800) (<= 0x6000 % 0x7FFF)) (flatten each)))
+      (is (apply distinct? (flatten each)) "no slot has another's bytes")
+      (is (every? (set bytes) (concat [in-use (first type)] (vals x) (vals y)))))))
+
+(deftest short-tables
+  (is (= [[10 20 30] [11 21] [12]]
+         (map #(objects/addresses {:bytes [10 [20 2] [30 1]]} %) (range 3)))))
+
+(deftest in-a-tall-level
+  (testing "Super Mario Bros. 3 scrolls up and down as well"
+    (let [s (ram-with {0x0543 0xEF, 0x0665 2, 0x0675 0x72, 0x0095 0xCA, 0x00A7 0x90, 0x008C 1, 0x0674 0x26,
+                       0x0664 2, 0x0094 0xC0, 0x00A6 0x90, 0x008B 3})]
+      (is (= [{:slot 4 :name "Goomba" :x 202 :y 161 :w 16 :h 16}] (objects/on-screen smb3/eight-slots s))))))
+
+(deftest playing-or-not
+  (let [playing {0x0100 0xC0, 0x070A 1}
+        playing? #(objects/playing? smb3/eight-slots (ram-with (merge playing %)))]
+    (is (playing? {}))
+    (is (not (playing? {0x0100 0})) "loading")
+    (is (not (playing? {0x070A 0})) "the map")
+    (is (not (playing? {0x0014 1})) "on the way there")))

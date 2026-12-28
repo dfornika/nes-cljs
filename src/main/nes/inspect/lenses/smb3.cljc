@@ -8,8 +8,8 @@
   - https://datacrystal.tcrf.net/wiki/Super_Mario_Bros._3/TBL (the fonts)
   - https://github.com/captainsouthbird/smb3
 
-  Not yet checked against the game running in this emulator. Both US
-  versions get the lenses.
+  The objects have been checked against the game (Rev 1) running in this
+  emulator; the rest not yet. Both US versions get the lenses.
 
   Things to know:
   - From the disassembly, not on the wiki: the high bytes of positions,
@@ -189,6 +189,66 @@
    ;; only the first five slots have one
    [:boss-hits [:array 0x7CF6 5 :u8]]])
 
+(def ^:private boxes
+  "What each kind of object covers, where it isn't 16 x 16 from its place:
+  measured by putting one of each in the game and looking at its sprites.
+  (The game has sizes of its own, but only roughly, to tell what's off the
+  screen.)"
+  (into {}
+        (for [[box kinds]
+              [[[0 0 8 16] [0x30 0x45]]                                       ; Hot Foot
+               [[0 0 16 32] [0x34 0x46 0xA0 0xA1 0xA2 0xA3 0xA4 0xA5 0xA6 0xA7]] ; Toad, plants in pipes
+               [[0 -15 16 32] [0x3F 0x6C 0x6D 0x6E 0x6F 0x80 0x83]]           ; Koopas, Dry Bones, Lakitu: heads above
+               [[-2 -9 20 26] [0x73 0x74]]                                    ; Goombas with wings
+               [[0 7 16 32] [0x2A]]                                           ; Ptooie
+               [[0 8 16 32] [0x81 0x82 0x87]]                                 ; Hammer Bros and the like
+               [[0 0 24 16] [0x56 0x57]]                                      ; plants, sideways
+               [[0 0 24 32] [0x2D 0x63 0x67 0x7D 0x7F 0x86 0x8A 0x8B 0x8C 0x8D 0x8E 0x8F]] ; Bertha, Thwomp...
+               [[0 0 24 40] [0x7A 0x7B 0x7E]]                                 ; giant Koopas
+               [[0 8 24 32] [0x7C]]                                           ; giant Goomba
+               [[0 0 32 16] [0xA8 0xA9 0xAE]]                                 ; arrow and bolt lifts
+               [[0 0 32 32] [0x4B 0x4C 0x94 0x95 0x96 0x97 0x98 0x99 0x9A 0xAF 0xB0]] ; Boom Boom, giant blocks, the sun
+               [[-5 0 30 32] [0x0E]]                                          ; Koopaling
+               [[0 0 32 48] [0x18]]                                           ; Bowser
+               [[0 0 48 16] [0x24 0x26 0x27 0x28 0x2C 0x36 0x37 0x38 0x3A 0x3C 0x3E 0x44 0xAC 0xB1]] ; platforms, flames
+               [[-24 0 56 16] [0x90 0x91 0x92 0x93]]                          ; platforms that turn, when level
+               [[0 0 16 48] [0xB2]] [[0 -15 16 48] [0x9D]]                    ; flames, down and up
+               [[0 -8 8 32] [0xAA]]                                           ; propeller
+               [[-12 8 48 76] [0x5D]]]                                        ; tornado
+              kind kinds]
+          [kind box])))
+
+(def eight-slots
+  "Where to find the objects, for nes.inspect.objects. The tables are from the
+  disassembly, where most are called Objects_something. The last three slots
+  are for simpler things, and do without some."
+  {:slots 8
+   :in-use 0x0661
+   :type [0x0671 object-names]
+   :x {:low 0x0091 :high 0x0076}
+   :y {:low 0x00A3 :high 0x0088}
+   :camera {:x {:low 0x00FD :high 0x0012} :y {:low 0x0543 :high 0x0542}}
+   ;; Which kind of screen is drawn (none while a level loads), which tiles (0
+   ;; is the map), and whether it's on the way back to the map
+   :playing [[0x0100 #{0x80 0xA0 0xC0}] [0x070A (set (range 1 16))] [0x0014 #{0}]]
+   ;; Where the level's layout is, and its first one's if it's through a pipe
+   :level [0x7EB9 0x7EBA 0x0061 0x0062]
+   :box [0 0 16 16]
+   :boxes [[0x0671 boxes]]
+   :bytes [0x0661 0x0671 0x0659                           ; state, type, which of the level's it is
+           0x0076 0x0091 0x074E 0x00BE                    ; across: page, place, fraction, speed
+           0x0088 0x00A3 0x0760 0x00D0                    ; down: the same
+           0x00AC 0x00B5 0x0651 0x0681                    ; where on the screen, and what's off it
+           0x00D9 0x0669 0x0679 0x7FE7 0x0768             ; touching, picture, flipped, colors
+           0x0518 0x0520 [0x06A6 5] [0x06AB 5]            ; timers
+           0x0689 0x0691 [0x7FD0 5] [0x007F 5] 0x009A     ; what each kind keeps for itself
+           [0x0770 5] 0x0421 [0x00C6 7]
+           [0x7CC8 5] [0x7CCD 5] [0x7CD2 5] [0x7CD7 5] [0x7CDC 5]
+           [0x0775 5] [0x077A 5] [0x07B5 5]               ; where it's heading, the slope it's on
+           [0x06B7 5] 0x06EB 0x7FDF [0x7A49 6] [0x7A4F 6] ; in water, in quicksand
+           0x0796 [0x7CF6 5] [0x05F5 5]                   ; hitting, hits taken, a shell's score
+           0x7FEF 0x7FF7]})                               ; giant
+
 (doseq [[rom title] {sha1 "Super Mario Bros. 3 (USA)", rev-1-sha1 "Super Mario Bros. 3 (USA) (Rev 1)"}]
   (lens/game! rom title)
   (text-table/register! {:rom rom :name "Words" :table letters})
@@ -201,5 +261,5 @@
                    :doc "Mario's lives, coins, cards, and the 28 items in the box on the map. Give him a whistle."})
   (lens/register! {:rom rom :name "Luigi's things" :fields luigis-things
                    :doc "The same for Luigi, in a two-player game."})
-  (lens/register! {:rom rom :name "Objects" :fields objects
+  (lens/register! {:rom rom :name "Objects" :fields objects :objects eight-slots
                    :doc "The eight slots for enemies, power-ups and platforms in a level."}))
