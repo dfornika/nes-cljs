@@ -11,7 +11,7 @@
   (is (nil? (shuttle/depth nil))))
 
 (deftest triggers
-  (let [at (fn [way v live?] (shuttle/speed {way {:depth (shuttle/depth v)}} 0 live?))]
+  (let [at (fn [way v live?] (shuttle/speed {way {:since 0 :depth (shuttle/depth v)}} 0 live?))]
     (testing "the further, the faster"
       (doseq [way [:back :forward] live? [true false]]
         (is (apply < (map #(abs (at way % live?)) [0.06 0.2 0.4 0.6 0.8 1.0])))))
@@ -33,5 +33,11 @@
     (is (about? 2 (at :forward 0 true)))
     (is (about? shuttle/fastest-live (at :forward 60000 true)))))
 
-(deftest back-wins
-  (is (neg? (shuttle/speed {:back {:depth 0.5} :forward {:depth 1.0}} 0 true))))
+(deftest the-last-pressed-wins
+  (doseq [live? [true false]
+          [a b] [[{} {}] [{:depth 0.5} {:depth 1.0}] [{:depth 1.0} {:depth 0.2}] [{} {:depth 0.5}]]
+          :let [speed (fn [back forward] (shuttle/speed {:back (assoc a :since back) :forward (assoc b :since forward)}
+                                                        1000 live?))]]
+    (is (neg? (speed 200 100)))
+    (is (pos? (speed 100 200)))
+    (is (neg? (speed 100 100)) "back, if it's a tie")))

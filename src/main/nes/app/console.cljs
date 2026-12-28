@@ -226,17 +226,18 @@
 ;; Rewinding
 ;;
 ;; While a rewind control is held (nes.app.rewind), the loop goes through the
-;; frames already played instead of running new ones. When it's let go, a
-;; running game plays on from there; a paused one stays there. A paused game
-;; can go forward again too, up to the last frame that was played. In a
-;; running game, forward means fast-forward.
+;; frames already played instead of running new ones: back, and forward again
+;; up to the last frame that was played. When they're all let go, a running
+;; game plays on from there; a paused one stays there. In a running game,
+;; forward means fast-forward, unless it's in the middle of all that.
 
 (defn- drawn-over?
   "Is anything drawn over the picture that has to keep up with every frame?"
   []
-  (or (seq (:overlays @db)) (seq @immune/chosen)))
+  (or (seq (:overlays @db)) (immune/shown?)))
 
-;; While moving: {:last-ts, :part} (:part of a frame still to move)
+;; While moving: {:last-ts, :part} (:part of a frame still to move), and
+;; :let-go, when the controls were
 (defonce ^:private travel (atom nil))
 
 (defn- stop-travelling! []
@@ -271,6 +272,19 @@
         (refresh-inspectors!)))
     (reset! travel {:last-ts ts :part (- part n)})
     (reset! rewind/status {:speed speed :frames-back (rewind/frames-back)})))
+
+(def ^:private turning-round-ms
+  "How long a running game waits, once the controls are let go, before it
+  plays on: time to get from one to the other. (Playing on forgets the frames
+  that came after, so then it's too late.)"
+  250)
+
+(defn- turning-round?
+  "Are we going through time in a running game, with the controls only just let
+  go?"
+  [ts]
+  (when @travel
+    (< (- ts (:let-go (swap! travel update :let-go #(or % ts)))) turning-round-ms)))
 
 (defn- hurry!
   "Fast-forward is held (`on?`), or not."
@@ -324,12 +338,21 @@
   (when (running?)
     (try
       (when-let [poll @input-poller] (poll))
-      (let [held (rewind/speed ts true)]
-        (if (and (neg? held) (rewind/available? (current/emulator-instance)))
+      (let [held (rewind/speed ts (not @travel))
+            still (fn [] (swap! clock assoc :last-ts nil :behind-ms 0) (schedule!))]
+        (cond
+          (and (not (zero? held))
+               (or @travel (neg? held))
+               (rewind/available? (current/emulator-instance)))
           (do (hurry! false nil)
               (travel! ts held)
-              (swap! clock assoc :last-ts nil :behind-ms 0)
-              (schedule!))
+              (still))
+
+          (and (zero? held) (turning-round? ts))
+          (do (swap! travel assoc :last-ts ts)
+              (still))
+
+          :else
           (do (stop-travelling!)
               (hurry! (pos? held) held)
               (run-frames! ts (if (pos? held) (max held (speed)) (speed))))))

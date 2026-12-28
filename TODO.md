@@ -117,12 +117,13 @@ committed to; pick whatever looks fun.
   frame (`npm run bench:saves`): under 0.1 ms each, and a minute of them 12-30 MB, for Super Mario
   Bros. 1 and 3, Zelda, Metroid and Kirby's Adventure
 - [x] **Rewind** – hold R, ◀◀ Rewind or L2 to go back, up to a minute, and let go to play on from there;
-  while paused, back and forward (F, ▶▶, R2) through the frames played. Running, forward is fast-forward.
+  F, ▶▶ or R2 comes forward again through the frames played, while rewinding or paused; otherwise it's
+  fast-forward.
   Analog triggers set the speed by how far they're pressed: 0.25x to 8x (`nes.app.rewind`,
   `nes.app.shuttle`, 2026-12-26)
 - [ ] **Rewind follow-ups** – sound, played backwards; a timeline to drag; a gamepad with a different layout;
   the toolkit's hot-swap should call `rewind/clear!` (or `jumped!`), as the variables may have moved
-- [x] **Things that don't rewind** – as in *Braid*: while paused, tap an enemy, and it stays as it is now
+- [x] **Things that don't rewind** – as in *Braid*: tap an enemy, and it stays as it is now
   when the rest goes back (`nes.app.rewind.immune`). A lens says where a game keeps its objects, as data (`:objects`,
   see `nes.inspect.objects`): Super Mario Bros. so far (2026-12-27)
 - [ ] **Things that don't rewind: follow-ups** – objects in other games' lenses (SMB3 and Zelda have slots
