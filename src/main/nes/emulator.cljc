@@ -154,12 +154,13 @@
     "Another emulator, running the same game from this moment, that shares
     nothing with this one: whatever happens in it doesn't happen here. It
     has no picture callback and makes no sound.")
-  (replay! [emu states changes]
+  (replay! [emu states before-frame!]
     "The picture of the last of `states`, which was saved without one: worked
     out by running the frames that led to it. `states` are from one frame
     after another, and the first is where to start. (If there's only one, it
-    has to have a picture.) `changes`, [[address value] ...], are put in RAM
-    before each frame, to see how things would look with those. For a fork
+    has to have a picture.) `before-frame!` is called before each frame, with
+    `emu` and how many have been run: it can change what's in memory, to see
+    how things would go with that. For a fork
     kept for this: it's left at the last state, or thereabouts. Returns the
     pixels, in an array it will use again."))
 

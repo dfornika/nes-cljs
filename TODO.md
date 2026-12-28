@@ -126,10 +126,10 @@ committed to; pick whatever looks fun.
 - [x] **Things that don't rewind** – as in *Braid*: tap an enemy, and it stays as it is now
   when the rest goes back (`nes.app.rewind.immune`). A lens says where a game keeps its objects, as data (`:objects`,
   see `nes.inspect.objects`): Super Mario Bros. 1, 2 and 3 so far. Or "Only
-  rewind me": everything's immune but what you tap (2026-12-27)
+  rewind me": everything's immune but what you tap. In a
+  running game they carry on in the present, as Braid's do (2026-12-27)
 - [ ] **Things that don't rewind: follow-ups** – objects in other games' lenses (Zelda has slots
-  too); let them carry on in the present while the rest goes back, as Braid's do, instead of standing
-  still; the player as one; coins and blocks, which are background
+  too); what they make meanwhile (Birdo's eggs) isn't kept; the player as one; coins and blocks, which are background
 - [ ] **Lenses from a file** – open an EDN lens, only data, as names files are; it could also say what's
   immune from the start, so a "twist" on a game can be shared
 - [ ] **Edit the past** (with the toolkit's hot-swap) – change a game's code, replay the last few

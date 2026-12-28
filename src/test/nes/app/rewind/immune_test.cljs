@@ -58,3 +58,19 @@
             went (went goomba other)]
         (is (get-in went [0 :gone?]))
         (is (= {} (step went other)) "playing on from there, it's let go")))))
+
+(deftest going-on-meanwhile
+  (let [level (with level 0x0010 1, 0x0017 0, 0x0088 200, 0x00D0 184)     ; and a Koopa in slot 1
+        immune {:chosen (assoc chosen 1 (objects/choose smb/objects level 1 "green Koopa"))
+                :world (immune/all-but smb/objects level {} {})}
+        later (with level 0x0087 99, 0x0088 199, 0x0011 1, 0x0089 50)
+        at (fn [values addr] (get (into {} values) addr))]
+    (testing "those that moved have moved, and the others stay as they were"
+      (let [{:keys [chosen world]} (immune/after-a-frame smb/objects later [0] immune)]
+        (is (= [99 200] [(at (:values (chosen 0)) 0x0087) (at (:values (chosen 1)) 0x0088)]))
+        (is (= [99 200] [(at (world 0) 0x0087) (at (world 1) 0x0088)]))
+        (is (= 0 (at (world 2) 0x0011)) "and an empty slot stays empty, whatever turned up")))
+    (testing "squashed from the past"
+      (is (get-in (immune/after-a-frame smb/objects (with level 0x000F 0) [0] immune) [:chosen 0 :gone?])))
+    (testing "not while a level loads"
+      (is (= immune (immune/after-a-frame smb/objects (with later 0x0772 0) [0] immune))))))

@@ -131,8 +131,12 @@
   ;; $07F0 is RAM this game never touches
   (let [{:keys [e] :as p} (playing (sample/rom "star-run"))
         spare 0x07F0
-        go-keeping! (fn [n] (let [shown (atom nil)]
-                              (when (rewind/move! e n #(reset! shown (hash-of %)) [[spare (emu/cpu-peek e spare)]])
+        go-keeping! (fn [n] (let [shown (atom nil)
+                                  value (emu/cpu-peek e spare)]
+                              (when (rewind/move! e n #(reset! shown (hash-of %))
+                                                  {:kept (fn [] [[spare value]])
+                                                   :before-frame! (fn [hidden _] (emu/cpu-poke! hidden spare value))
+                                                   :frames 0})
                                 @shown)))]
     (play! p 40)
     (play! p 5 :start)
@@ -160,6 +164,28 @@
         (is (= 99 (emu/cpu-peek e spare)))
         (go! p -1)
         (is (= 0 (emu/cpu-peek e spare)))))))
+
+(deftest some-things-go-on
+  (let [{:keys [e] :as p} (playing (sample/rom "star-run"))
+        run (atom [])
+        go-on! (fn [n frames]
+                 (reset! run [])
+                 (rewind/move! e n (fn [_]) {:kept (fn [] [[0x07F0 (count @run)]])
+                                             :before-frame! (fn [hidden done] (swap! run conj [done (frame-of hidden)]))
+                                             :frames frames}))]
+    (play! p 40)
+    (let [end (frame-of e)]
+      (testing "a frame that leads to the picture for each of theirs, and one more to draw it"
+        (is (go-on! -5 1))
+        (is (= [[0 (- end 7)] [1 (- end 6)]] @run))
+        (is (= 2 (emu/cpu-peek e 0x07F0)) "what's kept is what it is afterwards")
+        (is (go-on! -5 2))
+        (is (= [[0 (- end 13)] [1 (- end 12)] [2 (- end 11)]] @run)))
+      (testing "staying at the same moment"
+        (is (go-on! 0 1))
+        (is (= (- end 10) (frame-of e)))
+        (is (= 2 (count @run)))
+        (is (not (go-on! 0 0)) "is only a move if they're going on")))))
 
 (deftest not-on-jsnes
   (let [e (jsnes/create {:on-frame (fn [_])})]

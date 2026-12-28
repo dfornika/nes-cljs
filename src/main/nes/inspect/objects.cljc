@@ -23,6 +23,8 @@
                                             ; being played, not loaded (optional)
      :level  [0x075F 0x074E 0x074F]         ; bytes that together say which level it is, and
                                             ; don't change while it's played (optional)
+     :clock  [0x0009]                       ; bytes that count frames, for things that
+                                            ; happen every so often (optional)
      :box    [0 0 16 24]                    ; what it covers on the screen: how far right
                                             ; and down of its place, how wide, how tall
      :boxes  [[0x0016 {6 [0 8 16 16] ...}]] ; tables that say which have other boxes (the
