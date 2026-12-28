@@ -143,6 +143,16 @@
   might: some lifts leave by the top and come back at the bottom.)"
   64)
 
+(defn find-again
+  "`object` (see `choose`), which was in slot `i`, now that the game has gone
+  to another moment, `s`, not far off. It's the same one if it's called the
+  same or it's near where it was. If not, it's `:gone?`."
+  [{:keys [x] :as spec} s i {:keys [name across] :as object}]
+  (let [now (in-slot spec s i)]
+    (if (and now (or (= name (:name now)) (<= (abs (- (place s x i) across)) leap)))
+      (choose spec s i (:name now))
+      (-> object (dissoc :away?) (assoc :gone? true)))))
+
 (defn follow
   "What's become of the objects in `chosen`, {slot object} (see `choose`),
   now that the game has played one frame more, to `s`. Those that have
