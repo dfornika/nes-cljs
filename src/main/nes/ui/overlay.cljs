@@ -79,8 +79,7 @@
   (let [{:keys [rom overlays]} @db
         available (when rom (overlay/overlays-for rom))]
     (when (seq available)
-      [:div {:class "overlay-chooser"
-             :style {:display "flex" :gap "4px 12px" :align-items "center" :flex-wrap "wrap" :font-size "14px"}}
+      [:div {:class "control-row overlay-chooser"}
        [:span {:title "Shapes drawn over the picture, from the game's memory: see nes.inspect.overlay"} "Overlays"]
        (for [{:keys [name doc]} available]
          ^{:key name}

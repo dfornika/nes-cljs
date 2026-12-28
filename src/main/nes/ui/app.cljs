@@ -140,30 +140,35 @@
 
 (defn- controls []
   (let [{:keys [status]} @db
+        paused? (= status :paused)
         loaded? (contains? #{:running :paused :crashed} status)]
-    [:div {:style {:display "flex" :gap "8px" :align-items "center" :flex-wrap "wrap"}}
-     [hold-button :back "◀◀ Rewind"
-      "Hold to go back, up to a minute; longer is faster. If you go too far, ▶▶ comes forward again. Let go of both to play on from there (or while paused, to stay there). Also the R key, or L2 on a gamepad: how far you press it sets the speed."
-      (rewind/available? (current/emulator-instance))]
-     [hold-button :forward "▶▶"
-      "Hold to fast-forward. While rewinding or paused, goes forward again through what you've rewound. Also the F key, or R2 on a gamepad."
-      loaded?]
+    [:div {:class "control-row"}
+     ;; (the touch controller has these two as well, so they're hidden beside it)
+     [:span {:class "control-group time-buttons"}
+      [hold-button :back "◀◀ Rewind"
+       "Hold to go back, up to a minute; longer is faster. If you go too far, ▶▶ comes forward again. Let go of both to play on from there (or while paused, to stay there). Also the R key, or L2 on a gamepad: how far you press it sets the speed."
+       (rewind/available? (current/emulator-instance))]
+      [hold-button :forward "▶▶"
+       "Hold to fast-forward. While rewinding or paused, goes forward again through what you've rewound. Also the F key, or R2 on a gamepad."
+       loaded?]]
      (if (= status :running)
        [:button {:on-click console/pause!} "Pause"]
-       [:button {:on-click console/resume! :disabled (not= status :paused)} "Run"])
-     [:button {:on-click console/step-instruction!
-               :disabled (not= status :paused)
-               :title "Run one CPU instruction, then pause"}
-      "Step instruction"]
-     [:button {:on-click console/step-scanline!
-               :disabled (not= status :paused)
-               :title "Run until the PPU starts the next line of the picture, then pause"}
-      "Step line"]
-     [:button {:on-click console/step-frame!
-               :disabled (not= status :paused)
-               :title "Run to the end of this frame (up to 1/60th of a second), then pause"}
-      "Step frame"]
-     [:button {:on-click console/reset-console! :disabled (not loaded?)} "Reset"]]))
+       [:button {:on-click console/resume! :disabled (not paused?)} "Run"])
+     [:button {:on-click console/reset-console! :disabled (not loaded?)} "Reset"]
+     [:span {:class (str "control-group step-buttons" (when-not paused? " idle"))}
+      "Step"
+      [:button {:on-click console/step-instruction!
+                :disabled (not paused?)
+                :title "Run one CPU instruction, then pause"}
+       "instruction"]
+      [:button {:on-click console/step-scanline!
+                :disabled (not paused?)
+                :title "Run until the PPU starts the next line of the picture, then pause"}
+       "line"]
+      [:button {:on-click console/step-frame!
+                :disabled (not paused?)
+                :title "Run to the end of this frame (up to 1/60th of a second), then pause"}
+       "frame"]]]))
 
 (defn- why-no-rewind
   "Why the Rewind button is greyed out. (Written on the page: on a phone
@@ -173,7 +178,7 @@
         mapper (get-in @db [:rom :header :mapper])]
     (when (and (contains? #{:running :paused :crashed} status)
                (not (rewind/available? (current/emulator-instance))))
-      [:div {:class "no-rewind" :style {:font-size "12px" :color "#57606a"}}
+      [:div {:class "no-rewind"}
        (if needs-jsnes?
          (str "No rewind for this game: its cartridge is a type NES.cljs's own console doesn't have yet ("
               (rom/mapper-names mapper (str "mapper " mapper)) "), so it's running on jsnes.")
@@ -185,12 +190,12 @@
 (defn- sound-and-speed []
   (let [on? (sound/on?)
         speed (console/speed)]
-    [:div {:style {:display "flex" :gap "14px" :align-items "center" :flex-wrap "wrap" :font-size "14px"}}
-     [:span {:style {:display "inline-flex" :gap "6px" :align-items "center"}}
+    [:div {:class "control-row"}
+     [:span {:class "control-group"}
       [:button {:on-click sound/toggle! :title (if on? "Turn sound off" "Turn sound on")
-                :style {:min-width "90px"}}
+                :style {:min-width "106px"}}
        (if on? "🔊 Sound on" "🔇 Sound off")]
-      [:input {:type "range" :min 0 :max 1 :step 0.05 :value (sound/volume)
+      [:input {:type "range" :class "volume" :min 0 :max 1 :step 0.05 :value (sound/volume)
                :disabled (not on?) :title "Volume" :style {:width "90px"}
                :on-change #(sound/set-volume! (js/parseFloat (.. % -target -value)))}]]
      [:label {:title "Slow motion or fast-forward. Sound is muted at speeds other than 1×."}
@@ -223,7 +228,7 @@
            [:div {:style {:position "absolute" :inset 0
                           :display "flex" :align-items "center" :justify-content "center"
                           :color "#8c959f" :text-align "center" :padding "24px"}}
-            "Open a .nes ROM file (or a .zip with one inside), drop one here, or pick a sample ROM from the menu above."])
+            "Open a .nes ROM file (or a .zip with one inside), drop one here, or pick one from Samples above."])
          (when (= status :paused)
            [:div {:style {:position "absolute" :top "8px" :right "8px"
                           :background "rgba(0,0,0,0.6)" :color "white"
@@ -430,36 +435,57 @@
   (if (fullscreen?)
     (.exitFullscreen js/document)
     (when-let [el (js/document.querySelector ".app")]
-      (swap! db assoc :theater? true)
+      (swap! db #(assoc % :theater? true :theater-before? (boolean (:theater? %))))
       (.requestFullscreen el))))
 
 (defonce ^:private fullscreen-listener
-  ;; Keep :fullscreen? in step with the browser (Escape also exits).
+  ;; Keep :fullscreen? in step with the browser (Escape also exits), and
+  ;; afterwards go back to the big screen or not, whichever it was.
   ;; (true, so defonce sees a value and doesn't add it again on reload)
   (do (.addEventListener js/document "fullscreenchange"
-                         #(swap! db assoc :fullscreen? (fullscreen?)))
+                         (fn []
+                           (swap! db (fn [{:keys [theater-before?] :as d}]
+                                       (cond-> (assoc d :fullscreen? (fullscreen?))
+                                         (and (not (fullscreen?)) (some? theater-before?))
+                                         (-> (assoc :theater? theater-before?) (dissoc :theater-before?)))))))
       true))
 
-(defn- header []
-  (let [{:keys [theater? fullscreen? rom]} @db]
+(def ^:private corners
+  "The usual sign for full screen: four corners."
+  [:svg {:view-box "0 0 16 16" :width 14 :height 14 :aria-hidden true
+         :fill "none" :stroke "currentColor" :stroke-width 2}
+   [:path {:d "M1 5V1H5 M11 1H15V5 M15 11V15H11 M5 15H1V11"}]])
+
+(defn- header
+  "The name of the site, and buttons. On a phone it's all one line: some of
+  the words (class wide) are left out."
+  []
+  (let [{:keys [theater? fullscreen? rom]} @db
+        ;; (iPhones can't fill the whole display, except with a video)
+        can-fill? (.-fullscreenEnabled js/document)]
     [:header {:class "app-header"}
      [logo {:height (if theater? 40 52)}]
      [file-button]
-     [:button {:popover-target "samples-menu"} "Sample ROMs ▾"]
+     [:button {:popover-target "samples-menu"} "Samples ▾"]
      [popover "samples-menu" [samples]]
      (when rom
        [:span {:class "rom-name" :title (:name rom)} [:code (:name rom)]])
      [:span {:style {:flex 1}}]
-     [:button {:popover-target "controls-help" :title "Keyboard keys and gamepads"}
-      "🎮 Controls"]
+     [:button {:popover-target "controls-help" :title "Keyboard keys and gamepads" :aria-label "Controls"}
+      "🎮" [:span {:class "wide"} " Controls"]]
      [popover "controls-help" [key-legend]]
      [:button {:on-click #(swap! db update :theater? not)
                :disabled fullscreen?
+               ;; on a phone, one of the two is enough
+               :class (when (and can-fill? (or fullscreen? (not theater?))) "wide")
                :title "Make the TV as big as the window. The inspectors pull up from the bottom."}
       (if theater? "Exit big screen" "Big screen")]
-     [:button {:on-click toggle-fullscreen!
-               :title "Fill the whole display (Escape to exit)"}
-      (if fullscreen? "Exit full screen" "Full screen")]
+     (when can-fill?
+       [:button {:on-click toggle-fullscreen!
+                 :aria-label (if fullscreen? "Exit full screen" "Full screen")
+                 :title "Fill the whole display (Escape to exit)"}
+        (if fullscreen? "✕" corners)
+        [:span {:class "wide"} (if fullscreen? " Exit full screen" " Full screen")]])
      ;; development-only tools (see src/dev)
      (for [[k {:keys [label title action]}] @dev-tools]
        ^{:key k} [:button {:on-click action :title title} label])]))
@@ -493,9 +519,10 @@
         [:div {:class "console-buttons"}
          [controls]
          [why-no-rewind]
-         [immune-view/chooser]
          [sound-and-speed]
-         [overlay-view/chooser]]
+         [:div {:class "control-row extra"}
+          [immune-view/chooser]
+          [overlay-view/chooser]]]
         (when slow
           [c/callout {:kind :warning :class "slow-notice"}
            [:div "This device runs NES.cljs's own console at about " (js/Math.round slow)

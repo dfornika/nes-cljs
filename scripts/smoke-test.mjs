@@ -99,7 +99,7 @@ try {
 
   await step('page loads', async () => {
     await page.goto(url);
-    await page.waitForSelector('text=Sample ROMs');
+    await page.waitForSelector('text=Samples');
     check(true, 'page loads');
   });
 
@@ -129,7 +129,7 @@ try {
   for (const [rom, file] of [['Hello', 'hello'], ['Thwaite', 'thwaite'], ['240p Test Suite', '240pee'],
                              ['Concentration Room', 'croom']]) {
     await step(`${rom} draws`, async () => {
-      await page.click('button:text-is("Sample ROMs ▾")');
+      await page.click('button:text-is("Samples ▾")');
       await page.click(`button:text-is("${rom}")`);
       await page.waitForSelector(`.rom-name:has-text("${file}")`);
       const colors = await until(async () => { const n = await colorsOnScreen(); return n > 1 && n; });
@@ -189,7 +189,7 @@ try {
   await step('Star Run scrolls', async () => {
     // Run right: the camera follows, and the picture changes as the
     // background scrolls (the left edge of the screen shows other blocks).
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Star Run")');
     await page.waitForSelector('.rom-name:has-text("star-run")');
     await page.click('button:text-is("Lens")');
@@ -346,7 +346,7 @@ try {
     check(true, `NES.cljs's own console runs Star Run (frame ${f0} → ${f1}, ${colors} colors)`);
 
     // its sound chip: Star Run plays music once the game starts
-    await page.click('text=/Sound off/');
+    // (nobody has turned sound on: it is, unless you turn it off)
     await page.waitForSelector('text=/Sound on/');
     await page.keyboard.press('Enter', {delay: 200});
     await page.evaluate(() => { window.heard = {samples: 0, peak: 0}; });
@@ -370,7 +370,7 @@ try {
     await page.click('button:text-is("Stop checking")');
     // A cartridge with a mapper chip: the 240p Test Suite is mapper 2
     // (UxROM), switching banks of program ROM as it goes
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("240p Test Suite")');
     await page.waitForSelector('.rom-name:has-text("240pee")');
     await page.click('button:text-is("PPU")');
@@ -386,7 +386,7 @@ try {
     await page.click('input[name="machine"][value="jsnes"]');
     await page.waitForSelector('text=/jsnes is a JavaScript emulator/');
     await page.reload();
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Hello")');
     await page.waitForSelector('.rom-name:has-text("hello")');
     check(await machine() === 'jsnes', 'choosing jsnes is remembered');
@@ -404,7 +404,7 @@ try {
     await page.waitForSelector('.rom-name:has-text("gxrom")');
     await page.waitForSelector('text=/own console doesn\'t have yet \\(mapper 66/');
     check(await machine() === 'jsnes', "a cartridge our console can't run goes to jsnes");
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Hello")');
     await page.waitForSelector('.rom-name:has-text("hello")');
     check(await machine() === 'nes-cljs', 'and the next game is back on ours');
@@ -422,7 +422,7 @@ try {
 
   await step('Star Tower plays', async () => {
     // Ladders: walk to one, hold Up, and the player is climbing.
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Star Tower")');
     await page.waitForSelector('.rom-name:has-text("tower")');
     await page.click('button:text-is("Lens")');
@@ -447,7 +447,7 @@ try {
   await step('Alienscape draws', async () => {
     // A room from an art pack (PNG files turned into tiles when the art was
     // imported): a lot more colors on screen than the hand-drawn games.
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Alienscape")');
     await page.waitForSelector('.rom-name:has-text("alienscape")');
     await page.click('button:text-is("Lens")');
@@ -463,7 +463,7 @@ try {
   await step('Star Hopper plays', async () => {
     // The platform game: Start begins play, the hopper stands on the floor,
     // and A makes it jump (its own variables say so, in the Lens tab).
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Star Hopper")');
     await page.waitForSelector('.rom-name:has-text("hopper")');
     await page.click('button:text-is("Lens")');
@@ -493,14 +493,14 @@ try {
   await step('the ladder', async () => {
     // The smallest cartridge loads and runs (doing nothing); the next rung
     // up colors the screen.
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("nil")');
     await page.waitForSelector('.rom-name:has-text("nil")');
     await page.click('button:text-is("CPU")');
     const f0 = await frame();
     await until(async () => (await frame()) > f0 + 10);
     check(true, 'the ladder: nil runs');
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("color")');
     await page.waitForSelector('.rom-name:has-text("color")');
     const blue = await until(() => page.evaluate(() => {
@@ -515,7 +515,7 @@ try {
     // Shapes drawn over the picture from memory: a box for each sprite.
     // (A game's own overlays, like Catch's touch boxes, are code, so they
     // only come with a game run from the toolkit's REPL, not a .nes file.)
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Catch the Stars")');
     await page.waitForSelector('.rom-name:has-text("catch")');
     await page.keyboard.down('Enter');
@@ -529,7 +529,7 @@ try {
   await step('painting a tile', async () => {
     // In the Tiles tab, paint the top left pixel of the Hello ROM's face
     // tile: the tile's text changes, and the cartridge is marked changed.
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Hello")');
     await page.waitForSelector('.rom-name:has-text("hello")');
     await page.click('button:text-is("Tiles (CHR)")');
@@ -552,7 +552,7 @@ try {
   await step('Catch the Stars plays', async () => {
     // A whole game built in the page: the title screen draws, and Start
     // begins play (the game's own variables say so, in the Lens tab).
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Catch the Stars")');
     await page.waitForSelector('.rom-name:has-text("catch")');
     await until(async () => (await colorsOnScreen()) > 3);
@@ -567,7 +567,7 @@ try {
   });
   // (the steps below expect Concentration Room to be the game loaded)
   await step('back to Concentration Room', async () => {
-    await page.click('button:text-is("Sample ROMs ▾")');
+    await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Concentration Room")');
     await page.waitForSelector('.rom-name:has-text("croom")');
   });
@@ -595,9 +595,9 @@ try {
   await step('pause / step / run', async () => {
     await page.click('button:text-is("Pause")');
     await page.waitForSelector('button:text-is("Run")');
-    await page.click('button:text-is("Step instruction")');
-    await page.click('button:text-is("Step line")');
-    await page.click('button:text-is("Step frame")');
+    await page.click('.step-buttons button:text-is("instruction")');
+    await page.click('.step-buttons button:text-is("line")');
+    await page.click('.step-buttons button:text-is("frame")');
     await page.click('button:text-is("Run")');
     await page.waitForSelector('button:text-is("Pause")');
     check(true, 'pause / step / run');
@@ -712,7 +712,7 @@ try {
     const p = await phone.newPage();
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(url);
-    await p.click('button:text-is("Sample ROMs ▾")');
+    await p.click('button:text-is("Samples ▾")');
     await p.click('button:text-is("Concentration Room")');
     await p.waitForSelector('.touchpad');
     // a finger on the middle of A (the controller works out what's under it)

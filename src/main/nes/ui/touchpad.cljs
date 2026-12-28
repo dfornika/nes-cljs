@@ -1,6 +1,6 @@
 (ns nes.ui.touchpad
   "An on-screen controller for touch screens: a D-pad, A and B, Select and
-  Start, pressing player 1's buttons.
+  Start, pressing player 1's buttons, and two to go back and forward in time.
 
   Every finger on it is followed separately, so you can hold Right and
   press A at the same time. A finger that starts on the D-pad steers by
@@ -68,10 +68,11 @@
         #{}))))
 
 (defn- press!
-  "Button `b` is down, or up: one of player 1's, or :rewind."
+  "Button `b` is down, or up: one of player 1's, or :rewind or :forward."
   [b down?]
   (cond
     (= b :rewind) (rewind/press! :touch :back down?)
+    (= b :forward) (rewind/press! :touch :forward down?)
     down? (console/button-down! 1 b)
     :else (console/button-up! 1 b)))
 
@@ -154,8 +155,10 @@
           [:div {:class "tp-middle"}
            [button :select "SELECT" "tp-pill"]
            [button :start "START" "tp-pill"]
-           (when (rewind/available? (current/emulator-instance))
-             [button :rewind "◀◀ REWIND" "tp-pill"])]
+           [:div {:class "tp-time"}
+            (when (rewind/available? (current/emulator-instance))
+              [button :rewind "◀◀" "tp-pill"])
+            [button :forward "▶▶" "tp-pill"]]]
           [:div {:class "tp-ab"}
            [button :b "B" "tp-round"]
            [button :a "A" "tp-round tp-a"]]]
