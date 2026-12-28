@@ -70,15 +70,14 @@
         chosen @immune/chosen
         e (current/emulator-instance)]
     (when (immune/possible? e)
-      [:div {:class "immune-chooser"
-             :style {:display "flex" :gap "4px 8px" :align-items "center" :flex-wrap "wrap" :font-size "14px"}}
-       [:label {:style {:cursor "pointer"}
-                :title "Outlines enemies, lifts and power-ups. Tap one, while you play or not, and it stays as it is when everything else rewinds, as in the game Braid. Tap it again to let it go."}
+      [:div {:class "immune-chooser"}
+       [:label {:title "Outlines enemies, lifts and power-ups. Tap one, while you play or not, and it stays as it is when everything else rewinds, as in the game Braid. Tap it again to let it go."}
         [:input {:type "checkbox" :checked choosing?
                  :on-change #(swap! immune/choosing? not)}]
         " Tap things to stop them rewinding"]
-       (for [[slot {:keys [name gone?]}] (sort-by key chosen)]
+       (for [[slot {:keys [name gone?]}] (sort-by key chosen)
+             :let [words (str name (when gone? " (gone)"))]]
          ^{:key slot}
-         [:button {:title "Let it rewind again"
+         [:button {:title (str words ": let it rewind again")
                    :on-click #(immune/toggle! e {:slot slot :name name})}
-          name (when gone? " (gone)") " ✕"])])))
+          [:span words] " ✕"])])))
