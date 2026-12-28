@@ -2,9 +2,10 @@
   "The sound on/off switch and volume, remembered between visits, and
   which of the sound chip's channels are muted, which isn't.
 
-  Browsers won't start audio until the user clicks or presses a key on the
-  page. So if sound was on last time, we turn it back on at the first
-  click or key press."
+  Sound is on unless it's been turned off: people expect to hear a game. But
+  browsers won't start audio until the user clicks or presses a key on the
+  page, so `on?` is what's wanted, and it's heard from the first click or key
+  press."
   (:require [nes.app.audio :as audio]
             [nes.app.current :as current]
             [nes.app.state :refer [db]]
@@ -24,25 +25,32 @@
     (catch :default _ nil)))
 
 (defn volume [] (get-in @db [:sound :volume] 0.6))
-(defn on? [] (boolean (get-in @db [:sound :on?])))
+(defn on? [] (get-in @db [:sound :on?] true))
 
-(defn turn-on!
-  "Start sound. Must be called from a click or key press handler."
+(defn- start!
+  "Start the audio, if the browser allows it now. It does during a click or a
+  key press. (On a touch screen that's when the finger is lifted: putting it
+  down might be the start of a scroll.)"
   []
-  (-> (audio/enable! (volume))
-      (.then (fn []
-               (swap! db assoc-in [:sound :on?] true)
-               (save-prefs!)))
-      (.catch (fn [e]
-                (js/console.warn "Couldn't start sound:" e)
-                (swap! db assoc-in [:sound :on?] false)))))
+  (let [^js activation (.-userActivation js/navigator)]
+    (when (or (nil? activation) (.-isActive activation))
+      (-> (js/Promise.resolve)
+          (.then #(audio/enable! (volume)))
+          (.catch (fn [e]
+                    (js/console.warn "Couldn't start sound:" e)
+                    (swap! db assoc-in [:sound :on?] false)))))))
+
+(defn turn-on! []
+  (swap! db assoc-in [:sound :on?] true)
+  (save-prefs!)
+  (start!))
 
 (defn turn-off! []
   (audio/disable!)
   (swap! db assoc-in [:sound :on?] false)
   (save-prefs!))
 
-(defn toggle! [] (if (on? ) (turn-off!) (turn-on!)))
+(defn toggle! [] (if (on?) (turn-off!) (turn-on!)))
 
 (defn set-volume! [v]
   (swap! db assoc-in [:sound :volume] v)
@@ -75,19 +83,14 @@
 (defonce ^:private installed? (atom false))
 
 (defn install!
-  "Restore the saved settings; if sound was on, turn it on again at the
-  first click or key press."
+  "Restore the saved settings, and start sound at the first click or key
+  press. (And at a later one, if the browser has stopped it: phones do, for a
+  call.)"
   []
   (when-not @installed?
     (reset! installed? true)
     (let [{:keys [on? volume]} (load-prefs)]
-      (when volume (swap! db assoc-in [:sound :volume] volume))
-      (when on?
-        (let [handler (atom nil)]
-          (reset! handler
-                  (fn []
-                    (.removeEventListener js/window "pointerdown" @handler)
-                    (.removeEventListener js/window "keydown" @handler)
-                    (when-not (audio/enabled?) (turn-on!))))
-          (.addEventListener js/window "pointerdown" @handler)
-          (.addEventListener js/window "keydown" @handler))))))
+      (when (some? on?) (swap! db assoc-in [:sound :on?] on?))
+      (when volume (swap! db assoc-in [:sound :volume] volume)))
+    (doseq [event ["pointerdown" "pointerup" "click" "keydown"]]
+      (.addEventListener js/window event #(when (and (on?) (not (audio/playing?))) (start!))))))

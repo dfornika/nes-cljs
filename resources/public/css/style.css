@@ -109,7 +109,66 @@ html, body, #app {
     flex-direction: column;
     gap: 8px;
     flex: none;
+    font-size: 14px;
 }
+
+.control-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+}
+.control-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.step-buttons.idle { color: #8c959f; }
+.volume { width: 90px; }
+.no-rewind { font-size: 12px; color: #57606a; }
+.overlay-chooser { gap: 4px 12px; }
+.control-row.extra { column-gap: 20px; }
+.control-row.extra:empty { display: none; }
+
+/* The buttons and menus round the screen */
+.app-header > button, .console-buttons button, .console-buttons select {
+    box-sizing: border-box;
+    min-height: 28px;
+    padding: 3px 9px;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    background: white;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.console-buttons select { padding: 3px 4px; }
+.app-header > button:hover, .console-buttons button:hover, .console-buttons select:hover {
+    background: #eaeef2;
+}
+.app-header > button:disabled, .console-buttons button:disabled {
+    background: transparent;
+    color: #8c959f;
+    cursor: default;
+}
+.app-header > button svg { margin: 0; vertical-align: -2px; }
+.theater .app-header > button, .theater .console-buttons button, .theater .console-buttons select {
+    background: #2d333b;
+    border-color: #444c56;
+}
+.theater .app-header > button:hover, .theater .console-buttons button:hover, .theater .console-buttons select:hover {
+    background: #373e47;
+}
+.theater .app-header > button:disabled, .theater .console-buttons button:disabled {
+    background: transparent;
+    color: #768390;
+}
+
+/* The touch controller has buttons to go through time already (when it's
+   there: see the end of this file) */
+.touchpad ~ .console-buttons .time-buttons { display: none; }
 
 /* The bar between the screen and the inspectors: drag it sideways. It
    sits exactly over the gap between them (the margins cancel the gap on
@@ -281,15 +340,46 @@ body:has(.app.theater), .app:fullscreen {
     .app.theater {
         height: 100dvh;
     }
+    .app.theater .console-column {
+        flex: 1;
+    }
     .app.theater .screen-box {
         flex: 1;
         aspect-ratio: auto;
     }
 }
 
-.app-header button {
-    font-size: 14px;
-    padding: 4px 10px;
+/* On a phone, everything for playing should fit on the screen at once: one
+   line of buttons above the picture, and few below. */
+@media (max-width: 600px) {
+    .app-header { gap: 6px; }
+    .app-header > svg { height: 36px; margin-right: 0; }
+    .app-header .wide, .rom-name { display: none; }
+    .app-header > button, .console-buttons button, .console-buttons select { min-height: 34px; }
+
+    .console-buttons, .app.theater .console-buttons {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    /* as if what's in the rows were all in one */
+    .console-buttons > .control-row:not(.extra) { display: contents; }
+    /* phones have buttons for this */
+    .volume { display: none; }
+    .step-buttons, .console-buttons .extra, .no-rewind { order: 1; flex-basis: 100%; }
+    .step-buttons.idle { display: none; }
+}
+/* And on a small one */
+@media (max-width: 400px) {
+    .app-header { gap: 4px; }
+    .app-header > svg { height: 30px; }
+    .app-header > button { padding: 3px 7px; font-size: 13px; }
+    .console-buttons, .app.theater .console-buttons { gap: 6px; }
+    .console-buttons button { padding: 3px 7px; }
+    .app .touchpad { gap: 6px; padding: 6px 0; }
+    .app .tp-dpad { width: 112px; height: 112px; }
+    .app .tp-ab { width: 118px; }
 }
 
 /* ------------------------------------------------------------------------
@@ -340,8 +430,11 @@ body:has(.app.theater), .app:fullscreen {
     gap: 10px;
 }
 
+.tp-time { display: flex; gap: 6px; }
+.tp-time .tp-pill { flex: 1; text-align: center; letter-spacing: 0; }
+
 .tp-pill {
-    padding: 8px 12px;
+    padding: 9px 12px;
     border-radius: 14px;
     background: #6e7781;
     color: white;
@@ -397,11 +490,27 @@ body:has(.app.theater), .app:fullscreen {
     .app.theater .tp-middle { margin-right: auto; }
     /* Normal layout on a landscape touch screen: no room, so a hint */
     .app:not(.theater) .touchpad { display: none; }
+    .app:not(.theater) .touchpad ~ .console-buttons .time-buttons { display: inline-flex; }
     .app:not(.theater) .touch-hint {
         display: block;
         font-size: 12px;
         color: #57606a;
     }
+}
+
+/* Big screen on a phone held sideways, where there's little height: one thin
+   line of buttons above the picture and one below, and the rest is picture */
+@media (orientation: landscape) and (max-height: 500px) {
+    .app.theater { padding: 4px 8px; gap: 4px; }
+    .app.theater .app-header { gap: 6px; flex-wrap: nowrap; }
+    .app.theater .app-header > svg { height: 26px; }
+    .app.theater .app-header .wide,
+    .app.theater .volume,
+    .app.theater .step-buttons.idle { display: none; }
+    .app.theater .console-column { gap: 4px; padding-bottom: 32px; }
+    .app.theater .console-buttons { gap: 4px 14px; }
+    .app.theater .drawer-handle { height: 22px; }
+    .app.theater .touchpad { bottom: 98px; }
 }
 
 /* The Lens tab's fields: a name, where it is, and its value, in three

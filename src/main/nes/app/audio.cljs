@@ -62,6 +62,7 @@ registerProcessor('nes-audio', NesAudio);
 ")
 
 ;; {:ctx AudioContext, :node AudioWorkletNode, :gain GainNode} once enabled
+;; (only :ctx while the worklet is loading)
 (defonce ^:private audio (atom nil))
 
 ;; Samples collected so far for the next chunk
@@ -83,7 +84,10 @@ registerProcessor('nes-audio', NesAudio);
     (set! (.-y st) y)
     y))
 
-(defn enabled? [] (some? (:node @audio)))
+(defn playing?
+  "Is sound on, and has the browser let it start?"
+  []
+  (and (some? (:node @audio)) (= "running" (.-state ^js (:ctx @audio)))))
 
 (defn on-sample!
   "The emulator's audio sink: collect a sample, and send a chunk to the
@@ -114,23 +118,30 @@ registerProcessor('nes-audio', NesAudio);
     (.postMessage (.-port node) "clear")))
 
 (defn enable!
-  "Start sound. Call from a click or key handler. Returns a promise."
+  "Start sound, or start it again if the browser stopped it. Call from a
+  click or key handler. Returns a promise."
   [volume]
   (if-let [^js ctx (:ctx @audio)]
     (.resume ctx)
     (let [ctx (js/AudioContext. #js {:sampleRate emu/sample-rate})
+          current? #(identical? ctx (:ctx @audio))      ; not turned off since
           url (js/URL.createObjectURL (js/Blob. #js [worklet-source]
                                                 #js {:type "application/javascript"}))]
+      (reset! audio {:ctx ctx})
       (-> (.addModule (.-audioWorklet ctx) url)
           (.then (fn []
-                   (let [node (js/AudioWorkletNode. ctx "nes-audio"
-                                                    #js {:outputChannelCount #js [2]})
-                         gain (.createGain ctx)]
-                     (set! (.. gain -gain -value) volume)
-                     (.connect node gain)
-                     (.connect gain (.-destination ctx))
-                     (reset! audio {:ctx ctx :node node :gain gain})
-                     (.resume ctx))))))))
+                   (when (current?)
+                     (let [node (js/AudioWorkletNode. ctx "nes-audio"
+                                                      #js {:outputChannelCount #js [2]})
+                           gain (.createGain ctx)]
+                       (set! (.. gain -gain -value) volume)
+                       (.connect node gain)
+                       (.connect gain (.-destination ctx))
+                       (reset! audio {:ctx ctx :node node :gain gain})
+                       (.resume ctx)))))
+          (.catch (fn [e]
+                    (when (current?) (reset! audio nil))
+                    (throw e)))))))
 
 (defn disable!
   "Stop sound and release the audio device."
