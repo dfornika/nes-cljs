@@ -58,8 +58,10 @@ Cartridges contain different chips for switching memory in and out, numbered as 
 | 3 | CNROM |
 | 4 | MMC3 |
 | 7 | AxROM |
+| 9 | MMC2 |
+| 66 | GxROM |
 
-A game with any other mapper is handed to jsnes automatically, which adds 5, 9, 11, 34, 38, 66, 71, 79, 94, 118, 119, 140, 180, 240 and 241. The Cartridge tab says which mapper a game uses.
+A game with any other mapper is handed to jsnes automatically, which adds 5, 11, 34, 38, 71, 79, 94, 118, 119, 140, 180, 240 and 241. The Cartridge tab says which mapper a game uses.
 
 Mapper support is checked with test programs, and accuracy with public test ROMs. The [scoreboard](test-roms/README.md#how-we-do) lists what passes and what doesn't.
 
