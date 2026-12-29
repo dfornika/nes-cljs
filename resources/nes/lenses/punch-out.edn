@@ -6,7 +6,7 @@
 ;; - https://datacrystal.tcrf.net/wiki/Mike_Tyson's_Punch-Out!!/RAM_map
 ;; - https://github.com/nmikstas/mike-tysons-punch-out-disassembly
 ;;
-;; Not yet checked against the game running in this emulator. The
+;; Checked against the game running in this emulator (2026-12-29). The
 ;; disassembly is of the Mike Tyson version; the wiki's map covers both.
 ;;
 ;; Health, for both fighters, is kept three times: the number punches
