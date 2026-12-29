@@ -620,4 +620,4 @@ a JVM emulator could reuse it one day.
 - [ ] Performance check: how much does the bus monitor cost? Consider a Web Worker
   for emulation if the UI gets heavy
 - [x] CI: unit tests, release build and a browser smoke test on every push and PR
-- [ ] A README with screenshots
+- [x] A README with screenshots (2026-12-29)
