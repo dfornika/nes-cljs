@@ -143,8 +143,8 @@
       (is (= [2 3 0xC1] [(cart/cpu-read c 0x8000) (cart/cpu-read c 0xC000) (memory/video-read c 0)])))))
 
 (deftest other-mappers
-  (is (thrown-with-msg? #?(:clj Exception :cljs js/Error) #"Mapper 9 \(MMC2\).*only mappers 0, 1, 2, 3, 4, 7 and 66"
-                        (cart/load (bytes/from (concat [0x4E 0x45 0x53 0x1A 1 1 0x90 0 0 0 0 0 0 0 0 0]
+  (is (thrown-with-msg? #?(:clj Exception :cljs js/Error) #"Mapper 5 \(MMC5\).*only mappers 0, 1, 2, 3, 4, 7, 9 and 66"
+                        (cart/load (bytes/from (concat [0x4E 0x45 0x53 0x1A 1 1 0x50 0 0 0 0 0 0 0 0 0]
                                                        (repeat (+ 0x4000 0x2000) 0)))))))
 
 (defn- mmc1-write!
@@ -348,5 +348,90 @@
       (is (= :four-screen (cart/current-mirroring c :horizontal)))))
   (testing "the RAM at $6000"
     (let [c (mmc3)]
+      (cart/cpu-write! c 0x7FFF 0x55)
+      (is (= 0x55 (cart/cpu-read c 0x7FFF))))))
+
+(defn- mmc2
+  "An MMC2 cartridge with 8 x 16 KB of program (16 banks of 8 KB) and 128 KB
+  of tiles, each 4 KB of tiles filled with its own number."
+  []
+  (let [c (cart/load (ines 8 16 0x90))]
+    (doseq [i (range 0x20000)] (bytes/put! (cart/chr c) i (quot i 0x1000)))
+    c))
+
+(defn- tiles-at
+  "Which 4 KB tile banks the PPU sees at $0000 and $1000."
+  [c]
+  [(memory/video-read c 0) (memory/video-read c 0x1000)])
+
+(deftest mmc2-test
+  (testing "at power on: bank 0 at $8000, then the last three"
+    (is (= [0 6 7 7] (prg-at (mmc2))))
+    (is (= [0x1A000 0x1FFFF] (let [c (mmc2)] [(cart/prg-offset c 0xA000) (cart/prg-offset c 0xFFFF)]))))
+  (testing "$A000 switches 8 KB of program at $8000, and nothing else moves"
+    (let [c (mmc2)]
+      (cart/cpu-write! c 0xA000 5)
+      (is (= 0xA000 (cart/prg-offset c 0x8000)))
+      (cart/cpu-write! c 0xAFFF 0xF4)             ; (only the low 4 bits count)
+      (is (= [2 6 7 7] (prg-at c)))
+      (is (= 0xFC (cart/cpu-read c 0xFFFC)) "the reset vector's bytes, in the last bank")))
+  (testing "$8000-$9FFF isn't a register"
+    (let [c (mmc2), before (cart/mapper-state c)]
+      (cart/cpu-write! c 0x8000 0xFF)
+      (cart/cpu-write! c 0x9FFF 0xFF)
+      (is (= before (cart/mapper-state c)))))
+  (testing "tiles: two banks for each half, and what the PPU reads picks which"
+    (let [c (mmc2)]
+      (doseq [[addr bank] [[0xB000 3] [0xC000 4] [0xD000 5] [0xE000 6]]] (cart/cpu-write! c addr bank))
+      (is (= [4 6] (tiles-at c)) "the $FE banks, at power on")
+      (is (= 4 (memory/video-read c 0x0FD8)) "tile $FD itself comes from the old bank")
+      (is (= [3 6] (tiles-at c)) "and then the first half has switched")
+      (is (= 6 (memory/video-read c 0x1FD8)))
+      (is (= [3 5] (tiles-at c)))
+      (is (= 3 (memory/video-read c 0x0FE8)))
+      (is (= [4 5] (tiles-at c)))
+      (is (= 5 (memory/video-read c 0x1FE8)))
+      (is (= [4 6] (tiles-at c)))
+      (testing "a new number for the bank in use shows straight away"
+        (cart/cpu-write! c 0xC000 9)
+        (cart/cpu-write! c 0xD000 10)
+        (is (= [9 6] (tiles-at c))))))
+  (testing "which reads turn a latch"
+    (let [turned (fn [latch from]
+                   (vec (for [addr (concat (range 0x0FC0 0x1000) (range 0x1FC0 0x2000))
+                              :let [c (mmc2)]
+                              :when (do (cart/set-mapper-state! c (assoc (cart/mapper-state c) :latch0 from :latch1 from))
+                                        (memory/video-read c addr)
+                                        (not= from (latch (cart/mapper-state c))))]
+                          addr)))]
+      (is (= [0x0FD8] (turned :latch0 0xFE)) "at $0000 only the top row of the tile")
+      (is (= [0x0FE8] (turned :latch0 0xFD)))
+      (is (= (range 0x1FD8 0x1FE0) (turned :latch1 0xFE)) "at $1000 any row")
+      (is (= (range 0x1FE8 0x1FF0) (turned :latch1 0xFD)))))
+  (testing "looking from outside doesn't turn one"
+    (let [c (mmc2), before (cart/mapper-state c)]
+      (cart/cpu-write! c 0xD000 5)
+      (dotimes [addr 0x3F00] (memory/look c addr))
+      (is (= (assoc before :fd1 5) (cart/mapper-state c)))))
+  (testing "a bank number past the end wraps round"
+    (let [c (cart/load (ines 2 2 0x90))]
+      (cart/cpu-write! c 0xA000 6)
+      (cart/cpu-write! c 0xC000 6)
+      (is (= [0x4000 0xC1] [(cart/prg-offset c 0x8000) (memory/video-read c 0)]))))
+  (testing "tile ROM can't be written"
+    (let [c (mmc2)]
+      (memory/video-write! c 0x10 0x55)
+      (is (= 0 (memory/video-read c 0x10)))))
+  (testing "mirroring: the header's until the game sets it"
+    (let [c (mmc2)]
+      (is (= :horizontal (cart/current-mirroring c :vertical)))
+      (cart/cpu-write! c 0xF000 0)
+      (is (= :vertical (cart/current-mirroring c :horizontal)))
+      (memory/video-write! c 0x2005 7)
+      (is (= [7 7 0] (map #(memory/video-read c %) [0x2005 0x2805 0x2405])))
+      (cart/cpu-write! c 0xFFFF 1)
+      (is (= [7 7 0] (map #(memory/video-read c %) [0x2005 0x2405 0x2805])))))
+  (testing "the RAM at $6000"
+    (let [c (mmc2)]
       (cart/cpu-write! c 0x7FFF 0x55)
       (is (= 0x55 (cart/cpu-read c 0x7FFF))))))

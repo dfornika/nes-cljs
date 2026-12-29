@@ -54,6 +54,10 @@
                (aset f 7 (bit-or 0x40 (bit-and (aget f 7) 0x0F)))
                f)
     [[30 #{}] [5 #{:start}] [30 #{:right}]]]
+   ;; and as MMC2: 32 KB of program is all in place, and the banks of tiles
+   ;; are all bank 0, so it looks wrong, but it runs
+   ["MMC2" #(let [f (sample/rom "star-run")] (aset f 6 (bit-or 0x90 (bit-and (aget f 6) 0x0F))) f)
+    [[30 #{}] [5 #{:start}] [30 #{:right}]]]
    ["MMC1" #(file "test-roms/instr_misc/instr_misc.nes") [[40 #{}]]]
    ["MMC3" #(file "test-roms/mmc3_test_2/4-scanline_timing.nes") [[12 #{}]]]
    ["sampled sound" #(file "test-roms/apu_test/7-dmc_basics.nes") [[10 #{}]]]])

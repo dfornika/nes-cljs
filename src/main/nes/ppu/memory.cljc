@@ -40,6 +40,17 @@
   (address! [m addr]
     "The PPU's address lines now show `addr` ($0000-$3FFF)."))
 
+(defprotocol Peek
+  "For video memory where reading changes something (the MMC2 cartridge
+  switches tiles when certain ones are read: see nes.cartridge)."
+  (video-peek [m addr] "As `video-read`, but nothing changes."))
+
+(defn look
+  "The byte at PPU address `addr` ($0000-$3EFF), for looking from outside
+  (the page's views): the game mustn't be able to tell."
+  [m addr]
+  (if (satisfies? Peek m) (video-peek m addr) (video-read m addr)))
+
 (defn nametable-offset
   "Where nametable address `addr` ($2000-$3EFF) is in nametable RAM, given
   the cartridge's `mirroring`. Bits 10 and 11 of the address pick one of the
