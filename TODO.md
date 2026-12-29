@@ -324,8 +324,20 @@ played. So combine them.
       `nes.machine-test` assembles a program that uses both and compares it with jsnes
     - [x] **Headers signed "DiskDude!"** (2026-12-27) – an old ROM tool's signature in the
       header's unused bytes turned mapper 1 into 65; `nes.rom/parse-header` ignores it
-    - [ ] Next, the simplest first: 66 (GxROM: Super Mario Bros. / Duck Hunt), 5 (MMC5:
-      Castlevania III, a big one), 11 (Color Dreams), 9 (MMC2: Punch-Out!!)
+    - [x] **Mapper 66 (GxROM)** (2026-12-29) – `nes.cartridge/Gxrom`: 32 KB program banks and
+      8 KB tile banks, picked together (Super Mario Bros. / Duck Hunt). `nes.machine-test`
+      assembles a program that uses both and compares it with jsnes
+      - [ ] Not yet tried on a real GxROM game
+    - [x] **Mapper 9 (MMC2)** (2026-12-29) – `nes.cartridge/Mmc2`: 8 KB program banks, and 4 KB
+      tile banks that switch partway along a line as the PPU fetches tiles $FD and $FE
+      (Punch-Out!!). The page's views read tiles with `nes.ppu.memory/look`, so they don't
+      set it off. `nes.machine-test` assembles a program that switches twice in every line and
+      compares it with jsnes
+      - [ ] Not yet tried on Punch-Out!! itself
+      - [ ] The views' reads do go through the MMC3's line counter (`address!`): give it a
+        `video-peek` too
+    - [ ] Next, the simplest first: 11 (Color Dreams), 10 (MMC4: the MMC2's near twin), 5 (MMC5:
+      Castlevania III, a big one)
   - [x] **Sound: the APU** (2026-12-24) – `nes.apu.core` and `nes.apu.channels`, `.cljc`, a
     CPU cycle at a time: two pulses, triangle, noise, the sample channel (its DMA holds the
     CPU, and takes turns with sprite DMA, in `nes.machine/dma-cycle!`), the frame counter and
@@ -604,7 +616,7 @@ a JVM emulator could reuse it one day.
 - [ ] **Views: what to show, separately from how** – so another front end (HumbleUI?) can
   reuse the rows of the disassembly, the stack, the lens values, the schematic's layout
 - [ ] A JVM emulator needs `nes.machine`, which is still `.cljs`. Our own PPU (`nes.ppu.*`),
-  sound chip (`nes.apu.*`) and mappers 0-4 and 7 (`nes.cartridge`) are all `.cljc`
+  sound chip (`nes.apu.*`) and mappers 0-4, 7, 9 and 66 (`nes.cartridge`) are all `.cljc`
 
 ## Housekeeping
 

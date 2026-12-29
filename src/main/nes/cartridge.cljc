@@ -14,9 +14,10 @@
   made with cartridj is so far, mapper 1 (MMC1: switches everything,
   mirroring included), mapper 2 (UxROM: one switchable bank of
   program ROM), mapper 3 (CNROM: switchable tiles), mapper 4 (MMC3:
-  finer switching, and an interrupt partway down the picture) and mapper 7
+  finer switching, and an interrupt partway down the picture), mapper 7
   (AxROM: all of the program at once, and one screen of background or the
-  other).
+  other), mapper 9 (MMC2: tiles that switch as the picture is drawn) and
+  mapper 66 (GxROM: all of the program and all of the tiles).
 
   See https://www.nesdev.org/wiki/Mapper"
   (:refer-clojure :exclude [load])
@@ -149,6 +150,56 @@
     (if (< addr 0x2000)
       (let [banks (max 1 (quot (bytes/size chr-rom) 0x2000))]
         (bytes/at chr-rom (+ (* (mod bank banks) 0x2000) addr)))
+      (memory/video-read video addr)))
+  ;; (`video` ignores writes to tile ROM)
+  (video-write! [_ addr value] (memory/video-write! video addr value)))
+
+;; Mapper 66, the GxROM boards (the Super Mario Bros. / Duck Hunt cartridge,
+;; Dragon Power, Gumshoe). One register, written anywhere from $8000 up:
+;;
+;;   --PP--CC   PP  which 32 KB of program ROM fills $8000-$FFFF
+;;              CC  which 8 KB of tile ROM the PPU sees
+;;
+;; So it's AxROM's program switching with CNROM's tiles, and up to 128 KB
+;; and 32 KB of them. As on AxROM, the interrupt vectors switch too, so
+;; every bank the game runs from needs its own. The nametables are as on
+;; NROM, so they're left to `video`.
+;;
+;; (Bus conflicts, as for UxROM: left out, as in jsnes. The boards have no
+;; RAM at $6000 either; it's here as it is on the other cartridges.)
+;;
+;; See https://www.nesdev.org/wiki/GxROM
+(deftype Gxrom [prg-rom prg-ram chr-rom video
+                ^:mutable ^:unsynchronized-mutable prg-bank
+                ^:mutable ^:unsynchronized-mutable chr-bank]
+  Cartridge
+  (cpu-read [this addr]
+    (cond
+      (>= addr 0x8000) (bytes/at prg-rom (prg-offset this addr))
+      (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
+      :else nil))
+  ;; (the `mod` is of the whole offset, so 16 KB of program appears twice)
+  (prg-offset [_ addr]
+    (mod (+ (* prg-bank 0x8000) (- addr 0x8000)) (bytes/size prg-rom)))
+  (cpu-write! [_ addr value]
+    (cond
+      (>= addr 0x8000) (do (set! prg-bank (bit-and (bit-shift-right value 4) 3))
+                           (set! chr-bank (bit-and value 3)))
+      (>= addr 0x6000) (bytes/put! prg-ram (- addr 0x6000) value)))
+  (prg [_] prg-rom)
+  (chr [_] chr-rom)
+  Saved
+  (writable [_] (assoc (memory/writable video) :prg-ram prg-ram))
+  (mapper-state [_] {:prg-bank prg-bank :chr-bank chr-bank})
+  (set-mapper-state! [_ m] (set! prg-bank (:prg-bank m)) (set! chr-bank (:chr-bank m)))
+  (twin [_]
+    (let [chr (bytes/copy chr-rom)]
+      (Gxrom. (bytes/copy prg-rom) (bytes/copy prg-ram) chr (memory/twin video chr) prg-bank chr-bank)))
+  memory/VideoMemory
+  (video-read [_ addr]
+    (if (< addr 0x2000)
+      (let [banks (max 1 (quot (bytes/size chr-rom) 0x2000))]
+        (bytes/at chr-rom (+ (* (mod chr-bank banks) 0x2000) addr)))
       (memory/video-read video addr)))
   ;; (`video` ignores writes to tile ROM)
   (video-write! [_ addr value] (memory/video-write! video addr value)))
@@ -355,6 +406,130 @@
       (when chr-ram? (bytes/put! chr-mem addr value))
       (bytes/put! nametables (memory/nametable-offset mirrors addr) value))))
 
+;; Mapper 9, the MMC2 chip, made for one game: Punch-Out!! Its boxers are
+;; huge, and drawn as background, which takes more different tiles than the
+;; 256 a pattern table holds. So this chip switches tiles in the middle of
+;; a line, without the CPU's help: it watches which tiles the PPU fetches,
+;; and two of them, $FD and $FE, are signals.
+;;
+;; Each pattern table (4 KB of tiles) has two bank registers and a 'latch'
+;; that says which is in use. When the PPU fetches tile $FD, that table's
+;; latch turns to $FD, and the tiles after it come from the first bank;
+;; tile $FE turns it back to the second. The game puts those tiles in the
+;; nametable where it wants the switch.
+;;
+;;   $A000-$AFFF  ----PPPP  8 KB of program at $8000
+;;                          (the last three 8 KB are always at $A000-$FFFF)
+;;   $B000-$BFFF  ---CCCCC  4 KB of tiles at $0000 while its latch is $FD
+;;   $C000-$CFFF  ---CCCCC                         ... while it's $FE
+;;   $D000-$DFFF  ---CCCCC  4 KB of tiles at $1000 while its latch is $FD
+;;   $E000-$EFFF  ---CCCCC                         ... while it's $FE
+;;   $F000-$FFFF  -------M  mirroring: 0 vertical, 1 horizontal
+;;
+;; The latch turns once the second byte of the tile's row has been read, so
+;; the signal tile itself still comes from the old bank. For the table at
+;; $1000 any of the tile's 8 rows will do ($1FD8-$1FDF, $1FE8-$1FEF); for
+;; the one at $0000 only the top row ($0FD8, $0FE8).
+;;
+;; Sprites' fetches count too, even those of sprite units with no sprite.
+;; Those fetch tile $FF, which for 8x16 sprites is the pair of tiles $FE and
+;; $FF at $1000, so with fewer than 8 sprites on a line the latch at $1000 is
+;; back at $FE for the next. (That's why this has an `AddressBus`: so the
+;; PPU doesn't leave those fetches out. Their row is taken to be the top one:
+;; see nes.ppu.core/fetch-sprite!)
+;;
+;; What the latches are at power on isn't known; $FE here, as in jsnes. The
+;; NES game's board has no RAM at $6000 (the arcade PlayChoice-10's does);
+;; it's here as it is on the other cartridges.
+;;
+;; See https://www.nesdev.org/wiki/MMC2
+(defn- mmc2-tile-offset
+  "Where tile address `addr` ($0000-$1FFF) is in the tile memory, given the
+  bank its half of the pattern tables shows."
+  [chr-mem bank addr]
+  (let [banks (max 1 (quot (bytes/size chr-mem) 0x1000))]
+    (+ (* (mod bank banks) 0x1000) (bit-and addr 0x0FFF))))
+
+(deftype Mmc2 [prg-rom prg-ram chr-mem chr-ram? nametables
+               ^:mutable ^:unsynchronized-mutable prg-bank
+               ^:mutable ^:unsynchronized-mutable fd0      ; the bank at $0000 while latch 0 is $FD
+               ^:mutable ^:unsynchronized-mutable fe0      ; and while it's $FE
+               ^:mutable ^:unsynchronized-mutable fd1      ; the same for $1000 and latch 1
+               ^:mutable ^:unsynchronized-mutable fe1
+               ^:mutable ^:unsynchronized-mutable latch0   ; 0xFD or 0xFE
+               ^:mutable ^:unsynchronized-mutable latch1
+               ^:mutable ^:unsynchronized-mutable mirrors]
+  Cartridge
+  (cpu-read [this addr]
+    (cond
+      (>= addr 0x8000) (bytes/at prg-rom (prg-offset this addr))
+      (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
+      :else nil))
+  (prg-offset [_ addr]
+    (let [n (quot (bytes/size prg-rom) 0x2000)
+          slot (bit-and (bit-shift-right addr 13) 3)        ; 0-3: $8000 $A000 $C000 $E000
+          bank (if (zero? slot) prg-bank (+ (- n 4) slot))]
+      (+ (* (mod bank n) 0x2000) (bit-and addr 0x1FFF))))
+  (cpu-write! [_ addr value]
+    (cond
+      (>= addr 0x8000)
+      (case (int (bit-shift-right addr 12))
+        (0x8 0x9) nil
+        0xA (set! prg-bank (bit-and value 0x0F))
+        0xB (set! fd0 (bit-and value 0x1F))
+        0xC (set! fe0 (bit-and value 0x1F))
+        0xD (set! fd1 (bit-and value 0x1F))
+        0xE (set! fe1 (bit-and value 0x1F))
+        0xF (set! mirrors (if (bit-test value 0) :horizontal :vertical)))
+      (>= addr 0x6000) (bytes/put! prg-ram (- addr 0x6000) value)))
+  (prg [_] prg-rom)
+  (chr [_] chr-mem)
+  Saved
+  (writable [_]
+    (cond-> {:prg-ram prg-ram :nametables nametables} chr-ram? (assoc :chr-ram chr-mem)))
+  (mapper-state [_]
+    {:prg-bank prg-bank :fd0 fd0 :fe0 fe0 :fd1 fd1 :fe1 fe1
+     :latch0 latch0 :latch1 latch1 :mirrors mirrors})
+  (set-mapper-state! [_ m]
+    (set! prg-bank (:prg-bank m))
+    (set! fd0 (:fd0 m)) (set! fe0 (:fe0 m)) (set! fd1 (:fd1 m)) (set! fe1 (:fe1 m))
+    (set! latch0 (:latch0 m)) (set! latch1 (:latch1 m)) (set! mirrors (:mirrors m)))
+  (twin [_]
+    (Mmc2. (bytes/copy prg-rom) (bytes/copy prg-ram) (bytes/copy chr-mem) chr-ram? (bytes/copy nametables)
+           prg-bank fd0 fe0 fd1 fe1 latch0 latch1 mirrors))
+  Mirroring
+  (mirroring [_] mirrors)
+  memory/AddressBus
+  ;; (only reads turn the latches: see `video-read`)
+  (address! [_ _] nil)
+  memory/Peek
+  (video-peek [_ addr]
+    (if (< addr 0x2000)
+      (let [bank (if (< addr 0x1000)
+                   (if (== latch0 0xFD) fd0 fe0)
+                   (if (== latch1 0xFD) fd1 fe1))]
+        (bytes/at chr-mem (mmc2-tile-offset chr-mem bank addr)))
+      (bytes/at nametables (memory/nametable-offset mirrors addr))))
+  memory/VideoMemory
+  (video-read [this addr]
+    (let [value (memory/video-peek this addr)]
+      (when (< addr 0x2000)
+        (cond
+          (== addr 0x0FD8) (set! latch0 0xFD)
+          (== addr 0x0FE8) (set! latch0 0xFE)
+          (<= 0x1FD8 addr 0x1FDF) (set! latch1 0xFD)
+          (<= 0x1FE8 addr 0x1FEF) (set! latch1 0xFE)))
+      value))
+  (video-write! [_ addr value]
+    (if (< addr 0x2000)
+      ;; (the MMC2 only comes with tile ROM, but a file can say otherwise)
+      (when chr-ram?
+        (let [bank (if (< addr 0x1000)
+                     (if (== latch0 0xFD) fd0 fe0)
+                     (if (== latch1 0xFD) fd1 fe1))]
+          (bytes/put! chr-mem (mmc2-tile-offset chr-mem bank addr) value)))
+      (bytes/put! nametables (memory/nametable-offset mirrors addr) value))))
+
 ;; ---------------------------------------------------------------------------
 ;; Cartridges that interrupt the CPU, and need to know the time
 
@@ -557,7 +732,12 @@
    3 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Cnrom prg-rom prg-ram chr-mem video 0))
    ;; (the header's mirroring means nothing here)
    7 (fn [{:keys [prg-rom prg-ram chr-mem chr-ram?]}]
-       (->Axrom prg-rom prg-ram chr-mem chr-ram? (bytes/make 0x800) 0 :single-screen))})
+       (->Axrom prg-rom prg-ram chr-mem chr-ram? (bytes/make 0x800) 0 :single-screen))
+   ;; (the header's mirroring until the game sets its own)
+   9 (fn [{:keys [prg-rom prg-ram chr-mem chr-ram? mirroring]}]
+       (->Mmc2 prg-rom prg-ram chr-mem chr-ram? (bytes/make (memory/nametable-ram-size mirroring))
+               0 0 0 0 0 0xFE 0xFE mirroring))
+   66 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Gxrom prg-rom prg-ram chr-mem video 0 0))})
 
 (def mapper-list
   "The mappers this console has, in words: \"0, 1 and 2\"."

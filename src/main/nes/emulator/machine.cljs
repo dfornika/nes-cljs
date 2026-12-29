@@ -71,7 +71,7 @@
           addr (bit-and addr 0x3FFF)]
       (if (>= addr 0x3F00)
         (bytes/at (:palette (ppu-of m)) (r/palette-index addr))
-        (memory/video-read (:cart m) addr))))
+        (memory/look (:cart m) addr))))
   (master-palette [_] machine/master-palette)
   (cpu-peek [_ addr] (machine/peek-cpu (.-m state) addr))
   (cpu-state [_]

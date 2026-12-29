@@ -4,6 +4,7 @@
             [clojure.test.check.generators :as tc]
             [clojure.test.check.properties :as prop #?@(:cljs [:include-macros true])]
             [nes.bytes :as bytes]
+            [nes.cartridge :as cart]
             [nes.ppu.core :as core]
             [nes.ppu.memory :as memory]
             [nes.ppu.registers :as r]
@@ -178,15 +179,33 @@
     (video-read [_ addr] (swap! seen conj [(core/clock ppu) addr]) (memory/video-read mem addr))
     (video-write! [_ addr value] (memory/video-write! mem addr value))))
 
+(defn- mmc2
+  "An MMC2 cartridge, which switches tiles when the PPU fetches tile $FD or
+  $FE, with made-up tiles, and `mem`'s nametables with many of those two."
+  [seed {:keys [mirroring]} mem]
+  (let [c (cart/load (bytes/from (concat [0x4E 0x45 0x53 0x1A 1 2 (if (= mirroring :vertical) 0x91 0x90) 0 0 0 0 0 0 0 0 0]
+                                         (repeat 0x4000 0)
+                                         (random-bytes seed 0x4000))))]
+    (doseq [r (range 4)] (cart/cpu-write! c (+ 0xB000 (* 0x1000 r)) r))
+    (doseq [addr (range 0x2000 0x3000)]
+      (memory/video-write! c addr (let [b (memory/video-read mem addr)]
+                                    (case (int (mod b 9)) 0 0xFD 1 0xFE b))))
+    c))
+
 (defspec many-dots-at-once-is-the-same-as-one-at-a-time 60
   (prop/for-all [seed (tc/choose 1 1000000)
                  options settings
                  start (tc/tuple (tc/choose 0 261) (tc/choose 0 340))
                  runs (tc/vector (tc/tuple (tc/one-of [(tc/choose 1 30) (tc/choose 1 2000)]) (tc/choose 0 255) (tc/choose 0 0x7FFF)) 1 12)]
     (let [a (machine seed options), b (machine seed options)
-          ;; half the time, a cartridge that watches
+          ;; a third of the time, a cartridge that watches, and a third,
+          ;; one that acts on it
           seen-a (atom []), seen-b (atom [])
-          watch (fn [{:keys [ppu mem] :as m} seen] (if (odd? seed) (assoc m :mem (watching mem ppu seen)) m))
+          watch (fn [{:keys [ppu mem] :as m} seen] (case (int (mod seed 3))
+                                                    0 m
+                                                    1 (assoc m :mem (watching mem ppu seen))
+                                                    2 (assoc m :mem (mmc2 seed options mem))))
+          latches (fn [{:keys [mem]}] (when (= 2 (mod seed 3)) (cart/mapper-state mem)))
           a (watch a seen-a), b (watch b seen-b)]
       (doseq [{:keys [ppu]} [a b]]
         ;; many sprites close together, so some lines have more than 8
@@ -199,7 +218,8 @@
                   (dotimes [_ n] (core/tick! (:ppu a) (:mem a)))
                   (core/run-dots! (:ppu b) (:mem b) n)
                   (let [same? (and (= (everything (:ppu a)) (everything (:ppu b)))
-                                   (= @seen-a @seen-b))]
+                                   (= @seen-a @seen-b)
+                                   (= (latches a) (latches b)))]
                     (doseq [{:keys [ppu mem]} [a b]]
                       ;; past the news, if that's where we are
                       (when (zero? n) (core/tick! ppu mem))
