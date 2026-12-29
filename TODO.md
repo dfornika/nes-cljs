@@ -334,7 +334,7 @@ played. So combine them.
       (Punch-Out!!). The page's views read tiles with `nes.ppu.memory/look`, so they don't
       set it off. `nes.machine-test` assembles a program that switches twice in every line and
       compares it with jsnes
-      - [ ] Not yet tried on Punch-Out!! itself
+      - [x] Tried on Punch-Out!! itself: it plays at 60 fps on our console (2026-12-29)
       - [ ] The views' reads do go through the MMC3's line counter (`address!`): give it a
         `video-peek` too
     - [ ] Next, the simplest first: 11 (Color Dreams), 10 (MMC4: the MMC2's near twin), 5 (MMC5:
