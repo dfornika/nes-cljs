@@ -87,4 +87,5 @@
     (put! 0xC000 0x20 0x00 0x90 0x60)                ; in bank 1, $C000: JSR $9000, RTS
     (put! 0x9000 0x60)                               ; and $9000: RTS
     (put! 0xFFFA 0x00 0xC0 0x00 0xC0 0x00 0xC0)      ; the vectors: $C000
-    (is (= #{0xC000 0x9000} (set (keys (by-offset (routines/find-routines prg 7 nil 16))))))))
+    (doseq [mapper [7 66]]                           ; (GxROM's banks are the same size)
+      (is (= #{0xC000 0x9000} (set (keys (by-offset (routines/find-routines prg mapper nil 16)))))))))

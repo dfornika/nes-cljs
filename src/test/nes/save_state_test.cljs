@@ -48,6 +48,12 @@
    ;; and star-run as AxROM: one 32 KB bank, but one screen of background
    ["AxROM" #(let [f (sample/rom "star-run")] (aset f 6 (bit-or 0x70 (bit-and (aget f 6) 0x0F))) f)
     [[30 #{}] [5 #{:start}] [30 #{:right}]]]
+   ;; and as GxROM, whose number has a high half too: one bank of each
+   ["GxROM" #(let [f (sample/rom "star-run")]
+               (aset f 6 (bit-or 0x20 (bit-and (aget f 6) 0x0F)))
+               (aset f 7 (bit-or 0x40 (bit-and (aget f 7) 0x0F)))
+               f)
+    [[30 #{}] [5 #{:start}] [30 #{:right}]]]
    ["MMC1" #(file "test-roms/instr_misc/instr_misc.nes") [[40 #{}]]]
    ["MMC3" #(file "test-roms/mmc3_test_2/4-scanline_timing.nes") [[12 #{}]]]
    ["sampled sound" #(file "test-roms/apu_test/7-dmc_basics.nes") [[10 #{}]]]])

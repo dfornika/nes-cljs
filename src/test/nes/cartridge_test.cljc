@@ -8,9 +8,9 @@
   "An iNES file: `prg-banks` of 16 KB (each filled with its bank number,
   then the address's low byte at the end), `chr-banks` of 8 KB (filled
   with $C0, $C1, ...: $C0 + the bank number), with these flags 6 (whose top 4 bits are the mapper number's
-  low 4)."
-  [prg-banks chr-banks flags6]
-  (bytes/from (concat [0x4E 0x45 0x53 0x1A prg-banks chr-banks flags6 0 0 0 0 0 0 0 0 0]
+  low 4), and flags 7 if given (its high 4)."
+  [prg-banks chr-banks flags6 & [flags7]]
+  (bytes/from (concat [0x4E 0x45 0x53 0x1A prg-banks chr-banks flags6 (or flags7 0) 0 0 0 0 0 0 0 0]
                       (for [b (range prg-banks), i (range 0x4000)] (if (< i 0x3FF0) b (bit-and i 0xFF)))
                       (for [b (range chr-banks), _ (range 0x2000)] (+ 0xC0 b)))))
 
@@ -112,8 +112,38 @@
       (memory/video-write! c 0x10 7)
       (is (= 7 (memory/video-read c 0x10))))))
 
+;; (`ines` numbers the 16 KB halves of each 32 KB bank: bank n holds 2n, 2n+1)
+(deftest gxrom
+  (let [c (cart/load (ines 8 4 0x21 0x40))]       ; mapper 66: 128 KB of program, 32 KB of tiles
+    (testing "at power on: the first 32 KB, and the first 8 KB of tiles"
+      (is (= [0 1 0xC0] [(cart/cpu-read c 0x8000) (cart/cpu-read c 0xC000) (memory/video-read c 0)])))
+    (testing "bits 4-5 of a write anywhere from $8000 switch all 32 KB of program"
+      (cart/cpu-write! c 0x8000 0x20)
+      (is (= [4 5 0xC0] [(cart/cpu-read c 0x8000) (cart/cpu-read c 0xC000) (memory/video-read c 0)]))
+      (is (= [0x10000 0x17FFF] [(cart/prg-offset c 0x8000) (cart/prg-offset c 0xFFFF)])))
+    (testing "bits 0-1 switch all 8 KB of tiles"
+      (cart/cpu-write! c 0xFFFF 0x02)
+      (is (= [0 1] [(cart/cpu-read c 0x8000) (cart/cpu-read c 0xC000)]))
+      (is (= [0xC2 0xC2] [(memory/video-read c 0) (memory/video-read c 0x1FFF)])))
+    (testing "both at once, and the other bits mean nothing"
+      (cart/cpu-write! c 0x8000 0xFD)              ; 11 11 11 01
+      (is (= [6 7 0xC1] [(cart/cpu-read c 0x8000) (cart/cpu-read c 0xC000) (memory/video-read c 0)])))
+    (testing "the tiles are ROM"
+      (memory/video-write! c 0x10 7)
+      (is (= 0xC1 (memory/video-read c 0x10))))
+    (testing "the nametables are RAM, mirrored as the header says"
+      (memory/video-write! c 0x2005 9)
+      (is (= [9 9 0] (map #(memory/video-read c %) [0x2005 0x2805 0x2405]))))
+    (testing "the RAM at $6000 isn't the register"
+      (cart/cpu-write! c 0x6000 0x55)
+      (is (= [0x55 6] [(cart/cpu-read c 0x6000) (cart/cpu-read c 0x8000)]))))
+  (testing "bank numbers past the end wrap round"
+    (let [c (cart/load (ines 4 2 0x20 0x40))]
+      (cart/cpu-write! c 0x8000 0x33)
+      (is (= [2 3 0xC1] [(cart/cpu-read c 0x8000) (cart/cpu-read c 0xC000) (memory/video-read c 0)])))))
+
 (deftest other-mappers
-  (is (thrown-with-msg? #?(:clj Exception :cljs js/Error) #"Mapper 9 \(MMC2\).*only mappers 0, 1, 2, 3, 4 and 7"
+  (is (thrown-with-msg? #?(:clj Exception :cljs js/Error) #"Mapper 9 \(MMC2\).*only mappers 0, 1, 2, 3, 4, 7 and 66"
                         (cart/load (bytes/from (concat [0x4E 0x45 0x53 0x1A 1 1 0x90 0 0 0 0 0 0 0 0 0]
                                                        (repeat (+ 0x4000 0x2000) 0)))))))
 

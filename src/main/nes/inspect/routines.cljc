@@ -34,9 +34,9 @@
 
 (defn region-size
   "The bank size to assume: 8 KB for MMC3 (mapper 4), 32 KB for AxROM
-  (mapper 7), 16 KB otherwise."
+  (mapper 7) and GxROM (66), 16 KB otherwise."
   [mapper]
-  (case mapper 4 8192, 7 32768, 16384))
+  (case mapper 4 8192, (7 66) 32768, 16384))
 
 (defn fixed-regions
   "Which parts ('regions') of $8000-$FFFF only ever hold one bank:

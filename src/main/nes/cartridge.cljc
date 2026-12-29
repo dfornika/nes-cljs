@@ -14,9 +14,9 @@
   made with cartridj is so far, mapper 1 (MMC1: switches everything,
   mirroring included), mapper 2 (UxROM: one switchable bank of
   program ROM), mapper 3 (CNROM: switchable tiles), mapper 4 (MMC3:
-  finer switching, and an interrupt partway down the picture) and mapper 7
+  finer switching, and an interrupt partway down the picture), mapper 7
   (AxROM: all of the program at once, and one screen of background or the
-  other).
+  other) and mapper 66 (GxROM: all of the program and all of the tiles).
 
   See https://www.nesdev.org/wiki/Mapper"
   (:refer-clojure :exclude [load])
@@ -149,6 +149,56 @@
     (if (< addr 0x2000)
       (let [banks (max 1 (quot (bytes/size chr-rom) 0x2000))]
         (bytes/at chr-rom (+ (* (mod bank banks) 0x2000) addr)))
+      (memory/video-read video addr)))
+  ;; (`video` ignores writes to tile ROM)
+  (video-write! [_ addr value] (memory/video-write! video addr value)))
+
+;; Mapper 66, the GxROM boards (the Super Mario Bros. / Duck Hunt cartridge,
+;; Dragon Power, Gumshoe). One register, written anywhere from $8000 up:
+;;
+;;   --PP--CC   PP  which 32 KB of program ROM fills $8000-$FFFF
+;;              CC  which 8 KB of tile ROM the PPU sees
+;;
+;; So it's AxROM's program switching with CNROM's tiles, and up to 128 KB
+;; and 32 KB of them. As on AxROM, the interrupt vectors switch too, so
+;; every bank the game runs from needs its own. The nametables are as on
+;; NROM, so they're left to `video`.
+;;
+;; (Bus conflicts, as for UxROM: left out, as in jsnes. The boards have no
+;; RAM at $6000 either; it's here as it is on the other cartridges.)
+;;
+;; See https://www.nesdev.org/wiki/GxROM
+(deftype Gxrom [prg-rom prg-ram chr-rom video
+                ^:mutable ^:unsynchronized-mutable prg-bank
+                ^:mutable ^:unsynchronized-mutable chr-bank]
+  Cartridge
+  (cpu-read [this addr]
+    (cond
+      (>= addr 0x8000) (bytes/at prg-rom (prg-offset this addr))
+      (>= addr 0x6000) (bytes/at prg-ram (- addr 0x6000))
+      :else nil))
+  ;; (the `mod` is of the whole offset, so 16 KB of program appears twice)
+  (prg-offset [_ addr]
+    (mod (+ (* prg-bank 0x8000) (- addr 0x8000)) (bytes/size prg-rom)))
+  (cpu-write! [_ addr value]
+    (cond
+      (>= addr 0x8000) (do (set! prg-bank (bit-and (bit-shift-right value 4) 3))
+                           (set! chr-bank (bit-and value 3)))
+      (>= addr 0x6000) (bytes/put! prg-ram (- addr 0x6000) value)))
+  (prg [_] prg-rom)
+  (chr [_] chr-rom)
+  Saved
+  (writable [_] (assoc (memory/writable video) :prg-ram prg-ram))
+  (mapper-state [_] {:prg-bank prg-bank :chr-bank chr-bank})
+  (set-mapper-state! [_ m] (set! prg-bank (:prg-bank m)) (set! chr-bank (:chr-bank m)))
+  (twin [_]
+    (let [chr (bytes/copy chr-rom)]
+      (Gxrom. (bytes/copy prg-rom) (bytes/copy prg-ram) chr (memory/twin video chr) prg-bank chr-bank)))
+  memory/VideoMemory
+  (video-read [_ addr]
+    (if (< addr 0x2000)
+      (let [banks (max 1 (quot (bytes/size chr-rom) 0x2000))]
+        (bytes/at chr-rom (+ (* (mod chr-bank banks) 0x2000) addr)))
       (memory/video-read video addr)))
   ;; (`video` ignores writes to tile ROM)
   (video-write! [_ addr value] (memory/video-write! video addr value)))
@@ -557,7 +607,8 @@
    3 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Cnrom prg-rom prg-ram chr-mem video 0))
    ;; (the header's mirroring means nothing here)
    7 (fn [{:keys [prg-rom prg-ram chr-mem chr-ram?]}]
-       (->Axrom prg-rom prg-ram chr-mem chr-ram? (bytes/make 0x800) 0 :single-screen))})
+       (->Axrom prg-rom prg-ram chr-mem chr-ram? (bytes/make 0x800) 0 :single-screen))
+   66 (fn [{:keys [prg-rom prg-ram chr-mem video]}] (->Gxrom prg-rom prg-ram chr-mem video 0 0))})
 
 (def mapper-list
   "The mappers this console has, in words: \"0, 1 and 2\"."

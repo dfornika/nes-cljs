@@ -133,6 +133,17 @@
       (is (same-ram? 30)))
     (is (< 1 (count @banks)) (str "it switched banks: " (sort @banks)))))
 
+(defn- made-up-tiles
+  "`banks` 8 KB banks of tile ROM, 512 tiles each (a screen uses the first
+  256): a different made-up pattern in each, but tile 0 always blank."
+  [banks]
+  (for [b (range banks), t (range 512), plane (range 2), row (range 8)]
+    (if (zero? t)
+      0
+      (bit-and 0xFF (if (zero? plane)
+                      (+ (* t 7) (* row 13) (* b 61))
+                      (bit-xor (+ (* t 3) (* row 5) (* b 101)) 0x55))))))
+
 (defn- cnrom-test-rom
   "A tiny mapper 3 (CNROM) program, as an iNES file: it fills the screen
   with all 256 tiles, then every 16 frames switches to the next of four
@@ -186,13 +197,7 @@
                                                    0x0F 0x30 0x21 0x14 0x0F 0x19 0x28 0x06])]
                  [:org 0xFFFA] [:dw :nmi :reset :nmi]]
         prg (:bytes (asm/assemble program {:org 0xC000 :symbols ppu}))
-        ;; 8 KB a bank: 512 tiles (the screen uses the first 256)
-        chr (for [b (range 4), t (range 512), plane (range 2), row (range 8)]
-              (if (zero? t)
-                0
-                (bit-and 0xFF (if (zero? plane)
-                                (+ (* t 7) (* row 13) (* b 61))
-                                (bit-xor (+ (* t 3) (* row 5) (* b 101)) 0x55)))))]
+        chr (made-up-tiles 4)]
     (assert (= 0x4000 (count prg)))
     (assert (= (* 4 0x2000) (count chr)))
     (js/Uint8Array.from (clj->js (concat [0x4E 0x45 0x53 0x1A 1 4 0x30 0 0 0 0 0 0 0 0 0] prg chr)))))
@@ -497,6 +502,76 @@
     (is (apply = (map #(second (@seen %)) (range 4))))
     (is (apply = (map #(second (@seen %)) (range 4 8))))
     (is (not= (second (@seen 0)) (second (@seen 4))) "two screens, two pictures")))
+
+(defn- gxrom-test-rom
+  "A tiny mapper 66 (GxROM) program, as an iNES file, in the style of
+  `cnrom-test-rom` (whose tiles it uses) and `axrom-test-rom`. Every 16
+  frames it takes the next of eight steps, k = 0-7, in its NMI handler: a
+  program bank and a tile bank, in one write, and the first byte at $8000
+  (the program bank's number) copied to RAM at $10. The program is in all
+  four banks, as it has to be."
+  []
+  (let [syms {:ctrl 0x2000 :mask 0x2001 :status 0x2002 :scroll 0x2005 :addr 0x2006 :data 0x2007
+              :frames 0x00 :k 0x01 :bank-byte 0x10}
+        set-addr (fn [a] [[:lda [:imm (bit-shift-right a 8)]] [:sta :addr]
+                          [:lda [:imm (bit-and a 0xFF)]] [:sta :addr]])
+        program [[:label :reset]
+                 [:sei] [:cld] [:ldx [:imm 0xFF]] [:txs]
+                 [:lda [:imm 0]] [:sta :frames]
+                 [:bit :status]
+                 [:label :vblank-1] [:bit :status] [:bpl :vblank-1]
+                 [:label :vblank-2] [:bit :status] [:bpl :vblank-2]
+                 (set-addr 0x3F00)
+                 [:ldx [:imm 0]]
+                 [:label :palette] [:lda :colours :x] [:sta :data] [:inx] [:cpx [:imm 32]] [:bne :palette]
+                 ;; a blank top row, then tiles 0-255 over and over
+                 (set-addr 0x2000)
+                 [:lda [:imm 0]] [:ldx [:imm 32]]
+                 [:label :top-row] [:sta :data] [:dex] [:bne :top-row]
+                 [:ldy [:imm 3]]
+                 [:label :page] [:ldx [:imm 0]]
+                 [:label :tile] [:txa] [:sta :data] [:inx] [:bne :tile]
+                 [:dey] [:bne :page]
+                 [:label :last-part] [:txa] [:sta :data] [:inx] [:cpx [:imm 224]] [:bne :last-part]
+                 [:label :vblank-3] [:bit :status] [:bpl :vblank-3]
+                 [:lda [:imm 0]] [:sta :scroll] [:sta :scroll]
+                 [:lda [:imm 0x80]] [:sta :ctrl]          ; NMI on
+                 [:lda [:imm 0x0A]] [:sta :mask]          ; background on
+                 [:label :forever] [:jmp :forever]
+                 [:label :nmi]
+                 [:inc :frames]
+                 [:lda :frames] [:lsr :a] [:lsr :a] [:lsr :a] [:lsr :a] [:and [:imm 7]] [:sta :k]
+                 ;; over a byte that holds the number already, as games do
+                 [:tax] [:lda :steps :x] [:sta :steps :x]
+                 [:lda 0x8000] [:sta :bank-byte]
+                 [:rti]
+                 ;; program bank in the high half, tile bank in the low
+                 [:label :steps] [:db 0x00 0x11 0x22 0x33 0x01 0x12 0x23 0x30]
+                 [:label :colours] [:db (repeat 2 [0x0F 0x16 0x2A 0x12 0x0F 0x27 0x1A 0x02
+                                                   0x0F 0x30 0x21 0x14 0x0F 0x19 0x28 0x06])]
+                 [:org 0xFFFA] [:dw :nmi :reset :nmi]]
+        code (:bytes (asm/assemble program {:org 0xC000 :symbols syms}))]
+    (assert (= 0x4000 (count code)))
+    (js/Uint8Array.from
+     (clj->js (concat [0x4E 0x45 0x53 0x1A 8 4 0x20 0x40 0 0 0 0 0 0 0 0]
+                      (mapcat (fn [b] (concat (repeat 0x4000 b) code)) (range 4))
+                      (made-up-tiles 4))))))
+
+(deftest gxrom
+  ;; Mapper 66 (GxROM): the whole program switches, and all the tiles.
+  ;; Compared with jsnes every frame (RAM and picture) through all eight steps.
+  (let [p (pair (gxrom-test-rom))
+        seen (atom {})]                         ; k -> [the bank's number, the picture's hash]
+    (is (nil? (play! p 8)) "the first 8 frames")
+    (dotimes [i 9]
+      (is (nil? (play! p 16)) (str "16 more frames, " (inc i) " switches in"))
+      (swap! seen assoc (emu/cpu-peek (:emu (:ours p)) 0x01)
+             [(emu/cpu-peek (:emu (:ours p)) 0x10) (hash (vec @(:pic (:ours p))))]))
+    (is (= (set (range 8)) (set (keys @seen))) "it went through all eight steps")
+    (is (= [0 1 2 3 0 1 2 3] (map #(first (@seen %)) (range 8))) "the right program bank each time")
+    (let [pictures (mapv #(second (@seen %)) (range 8))]
+      (is (= 4 (count (set pictures))) "four tile banks, four pictures")
+      (is (= (map pictures [0 1 2 3]) (map pictures [7 4 5 6])) "whichever program bank they're with"))))
 
 (deftest sound
   (testing "a game's sound comes out, at the rate asked for"

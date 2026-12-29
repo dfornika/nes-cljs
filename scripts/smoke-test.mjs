@@ -437,13 +437,13 @@ try {
     await page.waitForSelector('text=/nes\\.machine/');
 
     // A cartridge type our console doesn't have (Hello, its header changed
-    // to say mapper 66) goes to jsnes by itself; the next game doesn't.
+    // to say mapper 11) goes to jsnes by itself; the next game doesn't.
     const rom = fs.readFileSync(path.join(siteDir, 'roms/cartridj/hello.nes'));
-    rom[6] = (rom[6] & 0x0F) | 0x20;
-    rom[7] = (rom[7] & 0x0F) | 0x40;
-    await page.locator('input[type=file]').first().setInputFiles([{name: 'gxrom.nes', mimeType: 'application/octet-stream', buffer: rom}]);
-    await page.waitForSelector('.rom-name:has-text("gxrom")');
-    await page.waitForSelector('text=/own console doesn\'t have yet \\(mapper 66/');
+    rom[6] = (rom[6] & 0x0F) | 0xB0;
+    rom[7] = rom[7] & 0x0F;
+    await page.locator('input[type=file]').first().setInputFiles([{name: 'color-dreams.nes', mimeType: 'application/octet-stream', buffer: rom}]);
+    await page.waitForSelector('.rom-name:has-text("color-dreams")');
+    await page.waitForSelector('text=/own console doesn\'t have yet \\(mapper 11/');
     check(await machine() === 'jsnes', "a cartridge our console can't run goes to jsnes");
     await page.click('button:text-is("Samples ▾")');
     await page.click('button:text-is("Hello")');
