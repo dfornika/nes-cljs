@@ -66,7 +66,8 @@ committed to; pick whatever looks fun.
 - [x] **Super Mario Bros., Super Mario Bros. 3, Metroid and Castlevania lenses** (2026-12-24) – RAM only, from Data
   Crystal's maps and public disassemblies. Not checked in the running games yet
 - [x] **Super Mario Bros. 2, Final Fantasy, Punch-Out!!, Mega Man 3, Ninja Gaiden I and II, and Batman lenses**
-  (2026-12-25) – the same way, and also not checked in the running games. Batman's has no disassembly behind it
+  (2026-12-25) – the same way. Punch-Out!!'s has been checked in the running game (2026-12-29); the others
+  not yet. Batman's has no disassembly behind it
 - [x] **Other versions of a game** – extra bytes at the end of a file don't stop it being recognised, and
   the Lens tab can use a known game's lenses for a file it doesn't know (2026-12-25)
 - [x] **ROM lenses** – `[:rom spec]` reads the cartridge by file offset; Mega Man 2's boss
